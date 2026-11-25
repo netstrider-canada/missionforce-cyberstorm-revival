@@ -1,0 +1,153 @@
+# Byte patches for CSTORM.EXE, English v1.10 (Sierra's official update applied; sha256
+# ce1ce2b9...67bc, 736,256 bytes). Same patches, ids and effects as cstorm-1.00a-en.toml, at the
+# 1.10 addresses: every address, original byte and moved operand below was produced by
+# tools/port-table.py from the two files (2026-11-18, design leg 7 section 2.1), with
+#   --var-delta 0x76d4 --fn-map 0x0047aff0=0x00480bf0 --engine
+# (every engine variable moved by exactly +0x76d4; setPalette 0047aff0 -> 00480bf0). The run
+# found each of the 18 sites exactly once and matched the design's addresses (fact 17).
+
+[[patch]]
+id = "P1"
+va = 0x00480b07
+original = "74 4b"
+new = "90 90"
+effect = "Drawing surface is created on a 32-bit desktop; the 256-colour compatibility mode is not needed."
+
+[[patch]]
+id = "P3"
+va = 0x0047b6c2
+original = "8b 1d 44 39 51 00 6a 00 8b 5b 10 53 8b 15 38 25 51 00 52 83 c6"
+new = "6a 06 6a 0a 56 a1 44 39 51 00 50 e8 1e 55 00 00 83 c4 10 eb 36"
+effect = "Terrain colour cycling updates the bitmap colour table instead of the unused logical palette."
+optional = true
+
+[[patch]]
+id = "P5"
+va = 0x005155cc
+original = "57 49 4e 4d 4d 2e 64 6c 6c 00"
+new = "57 49 4e 4d 58 2e 64 6c 6c 00"
+effect = "The game loads WINMX.dll (our ogg-winmm build) for CD audio instead of the system WINMM.dll."
+optional = true
+
+[[patch]]
+id = "P6"
+va = 0x0047eadc
+original = "8b 45 f0 0f af 45 f4 8b 5d f8 0f af d8 39 d8 76 05 bb ff ff ff 7f"
+new = "8b 45 f0 0f af 45 f4 f7 65 f8 72 04 85 c0 79 08 bb ff ff ff 7f 90"
+effect = "Free disk space is computed without overflow, so a large disk no longer triggers the low-space warning."
+
+[[patch]]
+id = "P7a"
+va = 0x0047664d
+original = "6a 02"
+new = "6a 06"
+effect = "The hint text is centred (TA_CENTER) instead of right-aligned."
+
+[[patch]]
+id = "P7b"
+va = 0x0047671b
+original = "a1 b0 38 51 00"
+new = "a1 d4 38 51 00"
+effect = "The hint line sits under the drawn picture (its drawn height), not the buffer height."
+
+[[patch]]
+id = "P7c"
+va = 0x00476729
+original = "68 d0 07 00 00 68 d0 07 00 00"
+new = "68 ff 7f 00 00 68 ff 7f 00 00"
+effect = "The hint strip is cleared across the whole window, not only the first 2000 pixels."
+
+[[patch]]
+id = "P7e"
+va = 0x00476778
+original = "8b 35 b0 38 51 00"
+new = "8b 35 d4 38 51 00"
+effect = "The second hint routine also places the line under the drawn picture."
+
+[[patch]]
+id = "P7f"
+va = 0x00476787
+original = "68 d0 07 00 00 68 d0 07 00 00"
+new = "68 ff 7f 00 00 68 ff 7f 00 00"
+effect = "The second hint routine also clears the whole strip."
+
+# P8 is written by hand, not by tools/port-table.py: this edition keeps the mouse x in EAX, not
+# EDX, so the tool finds no match for the 1.00 bytes (design leg 11, fact 6 and 4.2).
+[[patch]]
+id = "P8"
+va = 0x00479da9
+original = "8b 15 ac 38 51 00 0f af d0 89 d0 c1 fa 1f f7 3d d0 38 51 00 8b 15 c8 38 51 00 89 c1 29 d1 8b 15 b0 38 51 00 0f af d7 89 d0 c1 fa 1f f7 3d d4 38 51 00 2b 05 cc 38 51 00 eb 13"
+new = "8b 0d ac 38 51 00 2b 05 c8 38 51 00 0f af c1 99 f7 3d d0 38 51 00 89 c1 2b 3d cc 38 51 00 8b 15 b0 38 51 00 0f af d7 89 d0 c1 fa 1f f7 3d d4 38 51 00 90 90 90 90 90 90 eb 13"
+effect = "Clicks land where they point on a centred, zoomed picture: the mouse mapping takes the draw origin off before dividing (design leg 11, 4.2)."
+
+# Picture scale (P4): engine map and sites, re-derived from the target file by the tool.
+[engine]
+win_x = 0x00512548
+win_y = 0x0051254c
+client_w = 0x00512550
+client_h = 0x00512554
+hint_h = 0x00512560
+full_client = 0x00512564
+hint_under_map = 0x005125b4
+place_tail_word = 0x004a48e4
+buf_w = 0x005138ac
+buf_h = 0x005138b0
+draw_x = 0x005138c8
+draw_y = 0x005138cc
+draw_w = 0x005138d0
+draw_h = 0x005138d4
+scaled = 0x005138d8
+blit_ptr = 0x005144b0
+hint_height_fn = 0x004765e6
+stretch_fn = 0x004805f0
+site_a_resume = 0x00478285
+imp_get_client_rect = 0x005153c8
+imp_move_window = 0x00515414
+imp_wsprintf = 0x0051547c
+imp_mci_send_string = 0x005150a4
+
+[[site]]
+id = "A"
+va = 0x0047825a
+original = "8b 35 50 25 51 00 8b 1d 54 25 51 00 c7 05 64 25 51 00 01 00 00 00 83 3d b4 25 51 00 00 74 0c e8 68 e3 ff ff a3 60 25 51 00 29 c3"
+
+[[site]]
+id = "B"
+va = 0x004784cb
+original = "31 ed 89 2d e4 48 4a 00"
+
+[[site]]
+id = "C"
+va = 0x00480bde
+original = "ff 15 b0 44 51 00"
+
+[[site]]
+id = "E1"
+va = 0x0047773d
+original = "8b 44 24 10 03 05 4c 25 51 00"
+
+[[site]]
+id = "E2"
+va = 0x0047774e
+original = "8b 44 24 10 03 05 48 25 51 00"
+
+[[site]]
+id = "H1"
+va = 0x00476741
+original = "a1 ac 38 51 00 01 c3"
+
+[[site]]
+id = "H2"
+va = 0x004767a3
+original = "a1 ac 38 51 00 01 c3"
+
+# The movie window (design leg 11, 4.3): its two MoveWindow calls.
+[[site]]
+id = "V1"
+va = 0x004753de
+original = "2e ff 15 14 54 51 00"
+
+[[site]]
+id = "V2"
+va = 0x004751fe
+original = "2e ff 15 14 54 51 00"

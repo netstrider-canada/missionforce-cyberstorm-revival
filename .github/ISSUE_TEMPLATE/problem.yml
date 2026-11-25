@@ -1,0 +1,43 @@
+name: Report a problem
+description: The launcher or the game did not work. The launcher's Report a problem button fills most of this in.
+title: "Problem: "
+labels: [problem]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. The launcher's **Report a problem** button writes a zip of its logs to your Desktop; please drag that zip into the box at the bottom. It holds the launcher's logs, its settings and the hashes of the game files, and nothing from the game itself.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+      placeholder: I clicked Play, the screen went black for a second, and then I was back at the launcher with "exit code 3".
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Settings > System > About, or the line the launcher put in the title of this issue.
+      placeholder: Windows 11 24H2 (build 26100)
+  - type: input
+    id: display
+    attributes:
+      label: Screen size and picture scale
+      placeholder: 2560 x 1440, picture scale 2
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Which disc
+      options:
+        - Original CD, version 1.00 (English)
+        - Another disc or version (say which below)
+        - Not sure
+  - type: textarea
+    id: zip
+    attributes:
+      label: The report zip
+      description: Drag the report-....zip from your Desktop into this box. Add a screenshot too if it helps.
+    validations:
+      required: false

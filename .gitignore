@@ -1,0 +1,13 @@
+# Build output
+/target/
+# Nothing from the game ever belongs here: the launcher reads it from your own CD.
+*.RBX
+*.WAX
+*.SET
+*.AVI
+CSTORM.exe
+CWARSDLL.DLL
+
+# The launcher music is a build input, never committed.
+*.xm
+*.xm.toml

@@ -1,0 +1,571 @@
+//! Thin wrappers over the Win32 dialog calls the five screens use, so each screen is plain
+//! Rust and every `unsafe` block lives here or next to a single system call with its reason.
+//!
+//! The dialog model: [`show`] runs one modal dialog from a template in this executable and
+//! hands every message to a [`Screen`]. The screen's state sits in a `RefCell` whose address
+//! travels in `GWLP_USERDATA`; a message that arrives while the screen is already borrowed
+//! (a nested message loop such as a message box opened by a handler) is left to the default
+//! dialog handling, except worker-thread messages, which are re-posted so none is lost.
+
+use std::cell::RefCell;
+use std::ffi::c_void;
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    COLOR_3DFACE, CreateFontIndirectW, GetObjectW, GetSysColor, GetSysColorBrush, HDC, HFONT, HGDIOBJ, LOGFONTW,
+    SetBkColor, SetTextColor,
+};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::UI::Controls::{
+    BST_CHECKED, BST_UNCHECKED, CheckDlgButton, IsDlgButtonChecked, NM_CLICK, NM_RETURN, NMHDR, PBM_SETPOS,
+    PBM_SETRANGE32,
+};
+use windows::Win32::UI::Controls::RichEdit::{
+    CFE_LINK, CFM_LINK, CHARFORMAT2W, CHARRANGE, EM_EXLIMITTEXT, EM_EXSETSEL, EM_GETTEXTRANGE, EM_SETBKGNDCOLOR,
+    EM_SETCHARFORMAT, EM_SETEVENTMASK, EN_LINK, ENLINK, ENM_LINK, SCF_SELECTION, TEXTRANGEW,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, DM_SETDEFID, DialogBoxParamW,
+    EndDialog, GWLP_USERDATA, IsChild, GetDlgItem, GetDlgItemTextW, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowTextLengthW, ICON_BIG, ICON_SMALL, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadImageW,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
+    MESSAGEBOX_STYLE,
+    MessageBoxW, PostMessageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_HIDE, SW_SHOW,
+    SendDlgItemMessageW, SendMessageW, SetDlgItemTextW, SetWindowTextW, SetTimer, SetWindowLongPtrW, ShowWindow,
+    WM_APP, WM_COMMAND, WM_CTLCOLORSTATIC, WM_LBUTTONUP, WM_GETFONT, WM_INITDIALOG, WM_NOTIFY, WM_SETFONT, WM_SETICON, WM_TIMER,
+    BM_SETSTYLE, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, DM_GETDEFID, GetDlgCtrlID,
+};
+use windows::core::{PCWSTR, w};
+
+use super::ids::IDI_APP;
+
+/// The caption every message box carries.
+pub const CAPTION: &str = "MissionForce: CyberStorm Revival";
+
+/// `IDCANCEL`: the command id Esc and the title-bar close box send.
+pub const ID_CANCEL: u16 = 2;
+
+/// First private message id past the range [`show`] forwards to [`Screen::app_message`].
+const WM_APP_END: u32 = 0xC000;
+
+/// NUL-terminated UTF-16 copy of `s`, for the `W` calls.
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+/// `MAKEINTRESOURCEW(id)`: an integer resource id in the pointer slot.
+pub fn res_id(id: u16) -> PCWSTR {
+    PCWSTR(id as usize as *const u16)
+}
+
+/// This executable's module handle (the dialog templates and icon live in it).
+pub fn instance() -> HINSTANCE {
+    // SAFETY: a NULL module name asks for the running executable's handle; nothing is freed.
+    unsafe { GetModuleHandleW(PCWSTR::null()) }.map(HINSTANCE::from).unwrap_or_default()
+}
+
+/// What a dialog's state implements. Every method gets the dialog's window handle.
+pub trait Screen {
+    /// `WM_INITDIALOG`: fill the controls.
+    fn init(&mut self, h: HWND);
+    /// `WM_COMMAND` from control `id` with notification `code` (`IDCANCEL` = 2 for Esc and
+    /// the title-bar close button).
+    fn command(&mut self, h: HWND, id: u16, code: u16);
+    /// A `WM_APP`-range message, normally posted by a worker thread with [`post`].
+    fn app_message(&mut self, _h: HWND, _msg: u32, _wp: WPARAM, _lp: LPARAM) {}
+    /// `WM_TIMER` for timer `id`.
+    fn timer(&mut self, _h: HWND, _id: usize) {}
+    /// The text colour (a `COLORREF`, `0x00BBGGRR`) of static control `id`, or `None` for the
+    /// system's. Asked on `WM_CTLCOLORSTATIC`.
+    fn text_colour(&self, _id: u16) -> Option<u32> {
+        None
+    }
+    /// The link in link control `id` was clicked, or Enter was pressed on it (`WM_NOTIFY`'s
+    /// `NM_CLICK` / `NM_RETURN`; Welcome's music credit, design leg 9 C6).
+    fn link(&mut self, _h: HWND, _id: u16) {}
+    /// A link inside rich edit `id` (marked with [`mark_links`]) was clicked; `url` is its text.
+    fn text_link(&mut self, _h: HWND, _id: u16, _url: &str) {}
+}
+
+/// Run dialog `template` modally until the screen calls [`end`]; returns the end code (or -1
+/// when the template could not be loaded) and the screen's final state.
+pub fn show<S: Screen>(template: u16, screen: S) -> (isize, S) {
+    let cell = RefCell::new(screen);
+    let param = LPARAM(&cell as *const RefCell<S> as isize);
+    // SAFETY: the template id names a resource linked into this executable (checked by the
+    // ids tests); `cell` outlives the call, which returns only after the dialog is destroyed,
+    // and `dialog_proc::<S>` reads the pointer as exactly this type.
+    let code = unsafe { DialogBoxParamW(Some(instance()), res_id(template), None, Some(dialog_proc::<S>), param) };
+    (code, cell.into_inner())
+}
+
+/// The one dialog procedure, monomorphised per screen type.
+unsafe extern "system" fn dialog_proc<S: Screen>(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> isize {
+    if msg == WM_INITDIALOG {
+        // SAFETY: h is the dialog being created; lp is the &RefCell<S> that show() passed
+        // through DialogBoxParamW and that lives until the dialog is gone.
+        unsafe { SetWindowLongPtrW(h, GWLP_USERDATA, lp.0) };
+        set_icons(h);
+    }
+    // SAFETY: reading our own window's user data, which is 0 or the pointer stored above.
+    let ptr = unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) } as *const RefCell<S>;
+    if ptr.is_null() {
+        return 0; // messages before WM_INITDIALOG (WM_SETFONT): default handling
+    }
+    // SAFETY: the pointer was stored at WM_INITDIALOG and the RefCell outlives the dialog.
+    let cell = unsafe { &*ptr };
+    let Ok(mut screen) = cell.try_borrow_mut() else {
+        if (WM_APP..WM_APP_END).contains(&msg) {
+            // A worker message arrived inside a nested loop: deliver it again afterwards.
+            // SAFETY: re-posting the same message to our own live window.
+            let _ = unsafe { PostMessageW(Some(h), msg, wp, lp) };
+            return 1;
+        }
+        return 0;
+    };
+    match msg {
+        WM_INITDIALOG => {
+            screen.init(h);
+            // A screen that put the focus on one of its controls (Play, Cancel) keeps it: the
+            // dialog manager moves it to the first tab stop only when we return nonzero, which
+            // made Enter press the first button instead of the chosen one.
+            // SAFETY: plain focus queries on the calling thread and our own dialog.
+            let chose = unsafe { IsChild(h, GetFocus()).as_bool() };
+            if chose { 0 } else { 1 }
+        }
+        WM_COMMAND => {
+            screen.command(h, (wp.0 & 0xFFFF) as u16, ((wp.0 >> 16) & 0xFFFF) as u16);
+            1
+        }
+        WM_TIMER => {
+            screen.timer(h, wp.0);
+            1
+        }
+        WM_NOTIFY => {
+            // SAFETY: lParam of WM_NOTIFY points at an NMHDR (the head of every notification)
+            // that lives for the duration of this message.
+            let hdr = unsafe { &*(lp.0 as *const NMHDR) };
+            if hdr.code == NM_CLICK || hdr.code == NM_RETURN {
+                screen.link(h, hdr.idFrom as u16);
+            } else if hdr.code == EN_LINK {
+                // SAFETY: an EN_LINK notification's NMHDR heads an ENLINK, alive for this message.
+                let link = unsafe { std::ptr::read_unaligned(lp.0 as *const ENLINK) };
+                // Act on the button's release, as a browser does, so a press-and-drag that
+                // selects text over a link does not open it.
+                if link.msg == WM_LBUTTONUP {
+                    let url = text_range(hdr.hwndFrom, link.chrg);
+                    screen.text_link(h, hdr.idFrom as u16, &url);
+                }
+            }
+            0
+        }
+        m if (WM_APP..WM_APP_END).contains(&m) => {
+            screen.app_message(h, m, wp, lp);
+            1
+        }
+        WM_CTLCOLORSTATIC => {
+            let ctl = HWND(lp.0 as *mut c_void);
+            // SAFETY: lParam of WM_CTLCOLORSTATIC is the child control's handle.
+            let id = unsafe { GetDlgCtrlID(ctl) } as u16;
+            match screen.text_colour(id) {
+                Some(c) => {
+                    let hdc = HDC(wp.0 as *mut c_void);
+                    // SAFETY: wParam is the control's device context for this paint; the brush
+                    // is the system's own dialog-face brush, never deleted by us.
+                    unsafe {
+                        SetTextColor(hdc, COLORREF(c));
+                        SetBkColor(hdc, COLORREF(GetSysColor(COLOR_3DFACE)));
+                        GetSysColorBrush(COLOR_3DFACE).0 as isize
+                    }
+                }
+                None => 0,
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// Close the dialog, making [`show`] return `code`.
+pub fn end(h: HWND, code: isize) {
+    // SAFETY: h is a live dialog created by DialogBoxParamW.
+    let _ = unsafe { EndDialog(h, code) };
+}
+
+/// Put the launcher's icon on the title bar and the taskbar button.
+fn set_icons(h: HWND) {
+    for (kind, cx, cy) in [(ICON_BIG, SM_CXICON, SM_CYICON), (ICON_SMALL, SM_CXSMICON, SM_CYSMICON)] {
+        // SAFETY: plain metric queries.
+        let (w, hgt) = unsafe { (GetSystemMetrics(cx), GetSystemMetrics(cy)) };
+        // SAFETY: IDI_APP is an icon resource in this executable; the (unshared) handle lives
+        // as long as the process, which is how long the window uses it.
+        let icon = unsafe { LoadImageW(Some(instance()), res_id(IDI_APP), IMAGE_ICON, w, hgt, LR_DEFAULTCOLOR) };
+        if let Ok(icon) = icon {
+            // SAFETY: WM_SETICON takes the icon handle in lParam; h is our dialog.
+            unsafe { SendMessageW(h, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize))) };
+        }
+    }
+}
+
+/// The handle of control `id` (a null handle when there is none, which every call ignores).
+pub fn item(h: HWND, id: u16) -> HWND {
+    // SAFETY: h is a live dialog; an unknown id returns an error, mapped to a null handle.
+    unsafe { GetDlgItem(Some(h), i32::from(id)) }.unwrap_or_default()
+}
+
+/// Set the title bar text of window `h` (a dialog's caption).
+pub fn set_title(h: HWND, text: &str) {
+    let w = wide(text);
+    // SAFETY: w is NUL-terminated and outlives the call, which copies it.
+    let _ = unsafe { SetWindowTextW(h, PCWSTR(w.as_ptr())) };
+}
+
+/// The first screen's title: Revival's name and its version, so the version is always in sight
+/// and on the taskbar (the maintainer, 2026-11-24, 1A). Message boxes keep the bare [`CAPTION`].
+pub fn main_title() -> String {
+    format!("{CAPTION} {}", crate::install::LAUNCHER_VERSION)
+}
+
+/// Set control `id`'s text.
+pub fn set_text(h: HWND, id: u16, text: &str) {
+    let w = wide(text);
+    // SAFETY: w is NUL-terminated and outlives the call, which copies it.
+    let _ = unsafe { SetDlgItemTextW(h, i32::from(id), PCWSTR(w.as_ptr())) };
+}
+
+/// Control `id`'s text.
+pub fn text(h: HWND, id: u16) -> String {
+    // SAFETY: querying the length of a control's text.
+    let len = unsafe { GetWindowTextLengthW(item(h, id)) }.max(0) as usize;
+    let mut buf = vec![0u16; len + 1];
+    // SAFETY: buf is writable for its whole length, which the slice carries.
+    let got = unsafe { GetDlgItemTextW(h, i32::from(id), &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..got.min(len)])
+}
+
+/// Enable or disable control `id`.
+pub fn enable(h: HWND, id: u16, on: bool) {
+    // SAFETY: EnableWindow on a child control handle (a null handle is a no-op failure).
+    let _ = unsafe { EnableWindow(item(h, id), on) };
+}
+
+/// Show or hide control `id`.
+pub fn visible(h: HWND, id: u16, on: bool) {
+    // SAFETY: ShowWindow on a child control handle.
+    let _ = unsafe { ShowWindow(item(h, id), if on { SW_SHOW } else { SW_HIDE }) };
+}
+
+/// Give control `id` a Tab stop, or take it away (Welcome's notice line has one only while it
+/// carries a link, design leg 12, section 8).
+pub fn set_tabstop(h: HWND, id: u16, on: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, WS_TABSTOP};
+    let c = item(h, id);
+    // SAFETY: reading and writing the style word of one of the dialog's own child controls.
+    unsafe {
+        let style = GetWindowLongPtrW(c, GWL_STYLE);
+        let new = if on { style | WS_TABSTOP.0 as isize } else { style & !(WS_TABSTOP.0 as isize) };
+        if new != style {
+            SetWindowLongPtrW(c, GWL_STYLE, new);
+        }
+    }
+}
+
+/// Move the keyboard focus to control `id`.
+pub fn focus(h: HWND, id: u16) {
+    // SAFETY: SetFocus on a control of the dialog that owns the calling thread's focus.
+    let _ = unsafe { SetFocus(Some(item(h, id))) };
+}
+
+/// Make push button `id` the default (the one Enter presses), and move the thick border to it;
+/// `id == 0` leaves no default, so Enter does nothing.
+pub fn set_default(h: HWND, id: u16) {
+    // SAFETY: DM_GETDEFID returns the default id in its low word (high word DC_HASDEFID).
+    let old = unsafe { SendMessageW(h, DM_GETDEFID, None, None) }.0;
+    if (old >> 16) & 0xFFFF == 0x534B {
+        let old_id = (old & 0xFFFF) as u16;
+        if old_id != id && old_id != 0 {
+            // SAFETY: BM_SETSTYLE takes the style in wParam and a redraw flag in lParam.
+            unsafe { SendMessageW(item(h, old_id), BM_SETSTYLE, Some(WPARAM(BS_PUSHBUTTON as usize)), Some(LPARAM(1))) };
+        }
+    }
+    // SAFETY: DM_SETDEFID takes the control id in wParam (0: none).
+    unsafe { SendMessageW(h, DM_SETDEFID, Some(WPARAM(usize::from(id))), None) };
+    if id != 0 {
+        // SAFETY: as above.
+        unsafe { SendMessageW(item(h, id), BM_SETSTYLE, Some(WPARAM(BS_DEFPUSHBUTTON as usize)), Some(LPARAM(1))) };
+    }
+}
+
+/// Ask for control `id` to be painted again once the current message is handled. A static
+/// control repaints at once when its text is set, while its screen is still busy with the
+/// message that set it; the colour the screen gives in [`Screen::text_colour`] is only asked
+/// for when the screen is free, so a screen that colours a control repaints it this way.
+pub fn repaint(h: HWND, id: u16) {
+    use windows::Win32::Graphics::Gdi::InvalidateRect;
+    // SAFETY: InvalidateRect on a child control handle; None means the whole control.
+    let _ = unsafe { InvalidateRect(Some(item(h, id)), None, true) };
+}
+
+/// Select all the text of edit box `id`.
+pub fn select_all(h: HWND, id: u16) {
+    const EM_SETSEL: u32 = 0x00B1;
+    // SAFETY: EM_SETSEL takes the start and end positions; -1 is the end.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), EM_SETSEL, WPARAM(0), LPARAM(-1)) };
+}
+
+/// Load Windows' rich edit control (Msftedit.dll), whose `RICHEDIT50W` class the Credits template
+/// uses. It stays loaded for the life of the program; false when Windows could not load it.
+pub fn load_rich_edit() -> bool {
+    // SAFETY: loading a system library by name; the handle is deliberately never freed.
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.is_ok()
+}
+
+/// Make rich edit `id` ready to show a long read-only text: room for `chars` characters, the
+/// dialog's own face colour behind the text (the look of a read-only box), and a notification
+/// to the dialog when one of its links is clicked. Call before setting the text.
+pub fn prepare_reader(h: HWND, id: u16, chars: usize) {
+    // SAFETY: plain settings messages to our own dialog's rich edit control.
+    unsafe {
+        SendDlgItemMessageW(h, i32::from(id), EM_EXLIMITTEXT, WPARAM(0), LPARAM(chars as isize));
+        SendDlgItemMessageW(h, i32::from(id), EM_SETBKGNDCOLOR, WPARAM(0), LPARAM(GetSysColor(COLOR_3DFACE) as isize));
+        SendDlgItemMessageW(h, i32::from(id), EM_SETEVENTMASK, WPARAM(0), LPARAM(ENM_LINK as isize));
+    }
+}
+
+/// Mark each (start, end) character range of rich edit `id` as a link (blue, underlined, and
+/// reported to [`Screen::text_link`] when clicked), then leave the caret at the top with nothing
+/// selected.
+pub fn mark_links(h: HWND, id: u16, ranges: &[(usize, usize)]) {
+    let mut cf = CHARFORMAT2W::default();
+    cf.Base.cbSize = std::mem::size_of::<CHARFORMAT2W>() as u32;
+    cf.Base.dwMask = CFM_LINK;
+    cf.Base.dwEffects = CFE_LINK;
+    let select = |a: i32, b: i32| {
+        let r = CHARRANGE { cpMin: a, cpMax: b };
+        // SAFETY: r lives for the call, which only reads it.
+        unsafe { SendDlgItemMessageW(h, i32::from(id), EM_EXSETSEL, WPARAM(0), LPARAM(&r as *const CHARRANGE as isize)) };
+    };
+    for &(a, b) in ranges {
+        select(a as i32, b as i32);
+        // SAFETY: cf is a whole CHARFORMAT2W with its size set; the control reads it during the call.
+        unsafe {
+            SendDlgItemMessageW(h, i32::from(id), EM_SETCHARFORMAT, WPARAM(SCF_SELECTION as usize), LPARAM(&cf as *const CHARFORMAT2W as isize))
+        };
+    }
+    select(0, 0);
+}
+
+/// The text of rich edit `ctl` between the range's two character positions.
+fn text_range(ctl: HWND, r: CHARRANGE) -> String {
+    let len = (r.cpMax - r.cpMin).clamp(0, 4096) as usize;
+    let mut buf = vec![0u16; len + 1];
+    let mut tr = TEXTRANGEW { chrg: CHARRANGE { cpMin: r.cpMin, cpMax: r.cpMin + len as i32 }, lpstrText: windows::core::PWSTR(buf.as_mut_ptr()) };
+    // SAFETY: buf has room for the range plus its NUL, and tr points at it for the call only.
+    let got = unsafe { SendMessageW(ctl, EM_GETTEXTRANGE, Some(WPARAM(0)), Some(LPARAM(&mut tr as *mut TEXTRANGEW as isize))) }.0;
+    String::from_utf16_lossy(&buf[..(got.max(0) as usize).min(len)])
+}
+
+/// The first line shown in edit control `id` (0 at the top).
+pub fn first_visible_line(h: HWND, id: u16) -> usize {
+    const EM_GETFIRSTVISIBLELINE: u32 = 0x00CE;
+    // SAFETY: a plain query of our own dialog's edit control.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), EM_GETFIRSTVISIBLELINE, WPARAM(0), LPARAM(0)).0.max(0) as usize }
+}
+
+/// Show edit control `id` from line `line` on, with the caret at that line's start and nothing
+/// selected. Used after the dialog manager selected the whole text (and scrolled to its end) when
+/// Tab moved the focus into the box, so the reader is back where they were (design leg 10, D8).
+pub fn show_from_line(h: HWND, id: u16, line: usize) {
+    const EM_SETSEL: u32 = 0x00B1;
+    const EM_LINEINDEX: u32 = 0x00BB;
+    const EM_LINESCROLL: u32 = 0x00B6;
+    // SAFETY: edit-control queries, a selection change and a scroll on our own dialog's control.
+    unsafe {
+        let at = SendDlgItemMessageW(h, i32::from(id), EM_LINEINDEX, WPARAM(line), LPARAM(0)).0.max(0);
+        SendDlgItemMessageW(h, i32::from(id), EM_SETSEL, WPARAM(at as usize), LPARAM(at));
+        let now = first_visible_line(h, id) as isize;
+        SendDlgItemMessageW(h, i32::from(id), EM_LINESCROLL, WPARAM(0), LPARAM(line as isize - now));
+    }
+}
+
+/// Whether the Tab key is down in the message being handled (focus moved by the keyboard).
+pub fn tab_is_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_TAB};
+    // SAFETY: reads this thread's key state for the message being handled.
+    unsafe { GetKeyState(i32::from(VK_TAB.0)) < 0 }
+}
+
+/// A font a third larger than the dialog's own (same face and weight), for a page heading. It
+/// is derived from the font Windows already scaled for the monitor, so it scales too. The
+/// caller owns it and frees it with [`delete_font`] once the dialog is gone.
+pub fn heading_font(h: HWND) -> Option<HFONT> {
+    // SAFETY: WM_GETFONT takes no parameters and returns the dialog's font handle (or 0).
+    let f = HFONT(unsafe { SendMessageW(h, WM_GETFONT, None, None) }.0 as *mut c_void);
+    if f.0.is_null() {
+        return None;
+    }
+    let mut lf = LOGFONTW::default();
+    // SAFETY: lf is a LOGFONTW of the size passed; f is a live font handle.
+    let got = unsafe { GetObjectW(HGDIOBJ(f.0), std::mem::size_of::<LOGFONTW>() as i32, Some(&mut lf as *mut _ as *mut c_void)) };
+    if got == 0 {
+        return None;
+    }
+    lf.lfHeight = if lf.lfHeight < 0 { (lf.lfHeight * 4 - 2) / 3 } else { (lf.lfHeight * 4 + 2) / 3 };
+    // SAFETY: lf is a fully initialised LOGFONTW.
+    let big = unsafe { CreateFontIndirectW(&lf) };
+    (!big.0.is_null()).then_some(big)
+}
+
+/// Give control `id` font `f` (it keeps using it; the caller keeps owning it).
+pub fn set_font(h: HWND, id: u16, f: HFONT) {
+    // SAFETY: WM_SETFONT takes the font in wParam and a redraw flag in lParam.
+    unsafe { SendMessageW(item(h, id), WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(1))) };
+}
+
+/// Free a font made by [`heading_font`], once no window uses it.
+pub fn delete_font(f: HFONT) {
+    use windows::Win32::Graphics::Gdi::DeleteObject;
+    // SAFETY: f was created by CreateFontIndirectW and is no longer selected anywhere.
+    let _ = unsafe { DeleteObject(HGDIOBJ(f.0)) };
+}
+
+/// Tick or clear check box / radio button `id`.
+pub fn set_check(h: HWND, id: u16, on: bool) {
+    // SAFETY: plain button-state call on our dialog.
+    let _ = unsafe { CheckDlgButton(h, i32::from(id), if on { BST_CHECKED } else { BST_UNCHECKED }) };
+}
+
+/// Whether check box / radio button `id` is ticked.
+pub fn is_checked(h: HWND, id: u16) -> bool {
+    // SAFETY: plain button-state query on our dialog.
+    unsafe { IsDlgButtonChecked(h, i32::from(id)) == BST_CHECKED.0 }
+}
+
+/// Empty combo box `id`.
+pub fn combo_clear(h: HWND, id: u16) {
+    // SAFETY: CB_RESETCONTENT takes no parameters.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), CB_RESETCONTENT, WPARAM(0), LPARAM(0)) };
+}
+
+/// Append `label` to combo box `id`.
+pub fn combo_add(h: HWND, id: u16, label: &str) {
+    let w = wide(label);
+    // SAFETY: CB_ADDSTRING copies the NUL-terminated string lParam points at; w outlives it.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), CB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize)) };
+}
+
+/// The selected row of combo box `id`.
+pub fn combo_selected(h: HWND, id: u16) -> Option<usize> {
+    // SAFETY: CB_GETCURSEL takes no parameters and returns an index or CB_ERR.
+    let i = unsafe { SendDlgItemMessageW(h, i32::from(id), CB_GETCURSEL, WPARAM(0), LPARAM(0)) }.0;
+    (i != CB_ERR as isize && i >= 0).then_some(i as usize)
+}
+
+/// Select row `i` of combo box `id`.
+pub fn combo_select(h: HWND, id: u16, i: usize) {
+    // SAFETY: CB_SETCURSEL takes the index in wParam.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), CB_SETCURSEL, WPARAM(i), LPARAM(0)) };
+}
+
+/// Set progress bar `id` to `done` of `total`.
+pub fn progress(h: HWND, id: u16, done: usize, total: usize) {
+    let total = total.clamp(1, i32::MAX as usize);
+    // SAFETY: PBM_SETRANGE32 takes (min, max) as plain integers; PBM_SETPOS the position.
+    unsafe {
+        SendDlgItemMessageW(h, i32::from(id), PBM_SETRANGE32, WPARAM(0), LPARAM(total as isize));
+        SendDlgItemMessageW(h, i32::from(id), PBM_SETPOS, WPARAM(done.min(total)), LPARAM(0));
+    }
+}
+
+/// Start (or restart) timer `id` on dialog `h`, firing every `ms` milliseconds.
+pub fn set_timer(h: HWND, id: usize, ms: u32) {
+    // SAFETY: a window timer with no callback; WM_TIMER arrives at our dialog procedure.
+    unsafe { SetTimer(Some(h), id, ms, None) };
+}
+
+/// Stop timer `id`.
+pub fn kill_timer(h: HWND, id: usize) {
+    // SAFETY: stopping a timer this dialog started (an unknown id is a harmless failure).
+    let _ = unsafe { KillTimer(Some(h), id) };
+}
+
+/// A message box owned by `parent` (or none), returning when the user closes it.
+fn message(parent: Option<HWND>, text: &str, icon: MESSAGEBOX_STYLE) {
+    let (t, c) = (wide(text), wide(CAPTION));
+    // SAFETY: both strings are NUL-terminated and outlive the modal call.
+    unsafe { MessageBoxW(parent, PCWSTR(t.as_ptr()), PCWSTR(c.as_ptr()), MB_OK | icon | MB_SETFOREGROUND) };
+}
+
+/// A warning box with OK and Cancel; true when the player pressed OK.
+pub fn ask_ok_cancel(parent: Option<HWND>, text: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{IDOK, MB_OKCANCEL};
+    let (t, c) = (wide(text), wide(CAPTION));
+    // SAFETY: both strings are NUL-terminated and outlive the modal call.
+    unsafe { MessageBoxW(parent, PCWSTR(t.as_ptr()), PCWSTR(c.as_ptr()), MB_OKCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) == IDOK }
+}
+
+/// An error message box.
+pub fn error_box(parent: Option<HWND>, text: &str) {
+    message(parent, text, MB_ICONERROR);
+}
+
+/// A warning message box.
+pub fn warning_box(parent: Option<HWND>, text: &str) {
+    message(parent, text, MB_ICONWARNING);
+}
+
+/// An information message box.
+pub fn info_box(parent: Option<HWND>, text: &str) {
+    message(parent, text, MB_ICONINFORMATION);
+}
+
+/// A dialog handle that may cross to a worker thread, which only ever posts messages to it.
+/// `HWND` holds a raw pointer and so is not `Send`; a window handle is a plain value that
+/// any thread may post to.
+#[derive(Clone, Copy)]
+pub struct Target(isize);
+
+impl Target {
+    /// Wrap dialog `h`.
+    pub fn new(h: HWND) -> Target {
+        Target(h.0 as isize)
+    }
+}
+
+/// Post `payload` to the dialog as message `msg`; the dialog takes it back with [`take`].
+/// Returns false (and drops the payload) when the window is gone.
+pub fn post<T: Send + 'static>(to: Target, msg: u32, payload: T) -> bool {
+    let raw = Box::into_raw(Box::new(payload));
+    let hwnd = HWND(to.0 as *mut c_void);
+    // SAFETY: PostMessageW is safe to call from any thread on any window handle; ownership
+    // of the box passes to the receiver only when the post succeeds.
+    let ok = unsafe { PostMessageW(Some(hwnd), msg, WPARAM(0), LPARAM(raw as isize)) }.is_ok();
+    if !ok {
+        // SAFETY: the post failed, so nobody else holds the pointer.
+        drop(unsafe { Box::from_raw(raw) });
+    }
+    ok
+}
+
+/// Take back a payload sent with [`post`].
+///
+/// # Safety
+/// `lp` must come from a message posted by [`post`] with a payload of type `T`, and be taken
+/// exactly once.
+pub unsafe fn take<T>(lp: LPARAM) -> T {
+    // SAFETY: the caller guarantees lp is a Box<T> leaked by post() and not yet taken.
+    *unsafe { Box::from_raw(lp.0 as *mut T) }
+}
+
+/// Run `f` on a new worker thread; false when the thread could not be started.
+pub fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> bool {
+    std::thread::Builder::new().name(name.to_string()).spawn(f).is_ok()
+}
+
+/// `m:ss`, or `h:mm:ss` past an hour.
+pub fn clock(secs: u64) -> String {
+    if secs >= 3600 {
+        format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
+    } else {
+        format!("{}:{:02}", secs / 60, secs % 60)
+    }
+}

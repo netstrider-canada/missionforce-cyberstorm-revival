@@ -1,0 +1,223 @@
+# Byte patches for CSTORM.exe, English v1.00 (sha256 c5d3cb87...3e73, 709,120 bytes).
+# Virtual addresses are for image base 0x400000. The patcher maps a VA to a file offset through
+# the PE section table it reads from the file (BEGTEXT va 0x1000 raw 0x400; .idata va 0x10d000 raw
+# 0x9f400), never through a fixed formula, and checks every original byte before writing.
+#
+# Every address below was read first-hand from the disc executable in Ghidra 12.2 on
+# 2026-11-17 (leg 2 of the investigation, docs/investigation/leg2-engine.md); the original bytes
+# were re-read from the file when this table was written. The game is always rebuilt from the
+# pristine copy and the whole table re-applied, so the table is the only description of the
+# working executable.
+
+# P1: surface creation no longer requires a palettized display. GFXCDSSurface::create (0047ae00)
+# calls GetSystemPaletteEntries(dc, 0, 256, buf) and at 0047af07 jumps to the failure path
+# ("GFXCDSSurface::create: Failed to create a surface.", graph/gfx/g_cds.c) when it returned 0,
+# which it does on every 32-bit desktop. The DIB section is created afterwards from an 8-bit
+# BITMAPINFO whose colour table setPalette (0047aff0) fills through SetDIBColorTable, so the
+# palette entries are never needed. Two NOPs replace the conditional jump.
+[[patch]]
+id = "P1"
+va = 0x0047af07
+original = "74 4b"
+new = "90 90"
+effect = "Drawing surface is created on a 32-bit desktop; the 256-colour compatibility mode is not needed."
+
+# P3: terrain colour cycling. 00475a50 cycles palette entries 10..15 with AnimatePalette on the
+# logical palette only, which is a no-op on a 32-bit desktop, so the cycling would freeze.
+# The replacement calls setPalette(surface, entries, 10, 6) (0047aff0, cdecl), which converts the
+# entries and updates the DIB colour table, then jumps to the function's exit at 00475b0d.
+# Optional: applied when the dynamic test shows the cycling frozen without it.
+[[patch]]
+id = "P3"
+va = 0x00475ac2
+original = "8b 1d 70 c2 50 00 6a 00 8b 5b 10 53 8b 15 64 ae 50 00 52 83 c6"
+new = "6a 06 6a 0a 56 a1 70 c2 50 00 50 e8 1e 55 00 00 83 c4 10 eb 36"
+effect = "Terrain colour cycling updates the bitmap colour table instead of the unused logical palette."
+optional = true
+
+# P5: music. The import directory names WINMM.dll at 0050d5cc (in .idata). Renaming it to
+# WINMX.dll (same length) makes the loader take our renamed ogg-winmm copy from the game folder;
+# winmm.dll itself is a Windows known DLL, so a same-named copy beside the game is ignored.
+# A second copy of the string sits in the data segment at 004a0bcc and is left alone (it is not
+# the loader's). Applied only when music is set to "ripped tracks".
+[[patch]]
+id = "P5"
+va = 0x0050d5cc
+original = "57 49 4e 4d 4d 2e 64 6c 6c 00"
+new = "57 49 4e 4d 58 2e 64 6c 6c 00"
+effect = "The game loads WINMX.dll (our ogg-winmm build) for CD audio instead of the system WINMM.dll."
+optional = true
+
+# P4: picture scale and the multiple-of-4 width rule, as a code cave. This patch is assembled by
+# the patcher from the scale factor F (1, 2 or 3), not stored as fixed bytes, so it is described
+# here and implemented in src/cave.rs; the normative byte-level design is
+# docs/investigation/leg5-scale-redesign.md (section 3, and section 5 for cave H), with cave B
+# rewritten and caves V1/V2 added by docs/investigation/leg11-menu-zoom.md. It subsumes
+# leg 2's P2 (which only rounded the width). The game's own stretch modes are unreachable (the
+# draw mode 0050ae94 is never written), so the cave does the scaling itself:
+#   Site A  0047267e, 43 bytes (sizing function, full-client branch) -> CALL caveA; JMP 004726a9:
+#           buffer = ([0050ae7c] / F) & ~3 by ([0050ae80] - hint) / F.
+#   Site B  004728ef, 8 bytes (placement's tail, XOR EBP,EBP; MOV [0049e05c],EBP) -> CALL caveB:
+#           re-does the two instructions; if F > 1 and buffer * F fits the client, draw
+#           rectangle = buffer * F and the scaled flag 0050c204 = 1: at (0, 0) for the battle
+#           (the buffer is the whole client), centred by the game's own rule for every 640 x 480
+#           screen (menus, base, briefings; leg 11). Otherwise 1:1 stands (window mode). Both
+#           callers of placement (sizing and WM_SIZE) pass here, so a minimise and restore keeps
+#           the scale.
+#   Site C  0047afde, 6 bytes (CALL [0050cddc], the one blit of every frame) -> CALL caveC: flag
+#           down, tail-jump to the original copy blitter; flag up, call the game's dormant
+#           StretchBlt stand-in 0047a9f0 with the destination scaled by F about the draw origin.
+#   Sites E1 00471b61 / E2 00471b72, 10 bytes each (right-click menu y / x) -> CALL caveE1/E2:
+#           cursor buffer coordinate * eff + window origin, so the menu opens at the cursor.
+#   Sites H1 00470bad / H2 00470c0f, 7 bytes each (hint text x) -> CALL caveH:
+#           x = DRAW_X + DRAW_W / 2, for the centred hint line (with P7a).
+# eff = ([0050c204] != 0) ? F : 1. The cave lives in a new section ".lnch" (read + execute,
+#   Sites V1 0046f85a / V2 0046f67a, 7 bytes each (the movie window's MoveWindow, on opening and
+#           on WM_SIZE while a movie plays) -> CALL caveV1/V2: the frame is 640 * eff x 480 * eff,
+#           and V1 has MCI draw the movie eff times its own size (leg 11).
+# never written at run time); F is a byte at offset 0x300 that the launcher sets when it
+# rebuilds the executable. The cave is applied at every F, including 1. The mouse mapping
+# (004741b3) is fixed by P8 below so a click is exact on a centred picture (leg 11). The old
+# leg-4 site at 004726fb is no longer patched.
+# Limits the launcher enforces: F is offered only when (H - hint) / F >= 480 and W / F >= 640
+# (the engine raises a smaller buffer back to 640x480, which scaled by F would overflow the
+# screen); so F = 2 needs at least 960 rows, F = 3 at least 1440.
+# Relocations: the base-relocation table has entries inside the replaced ranges (the original
+# instructions carried absolute addresses). The executable has no dynamic-base flag and always
+# loads at 0x400000, so they are never applied; the patcher still neutralises every relocation
+# entry inside a patched range (type 0, IMAGE_REL_BASED_ABSOLUTE) so a relocated load could not
+# corrupt the new instructions either.
+
+# P6: the false "low on hard drive space" warning. 00478c70 multiplies free clusters by bytes
+# per cluster in 32 bits, so on any large disk the product wraps and often lands under the
+# caller's 30,000,000-byte threshold (0046fc2e). The replacement does an unsigned 32x32->64 MUL
+# and saturates to 0x7fffffff ("plenty") at 2 GiB or more; under 2 GiB it returns the exact free
+# bytes, so a genuinely full disk still warns. The API-failure path (EBX = -1) is untouched.
+#   mov eax,[ebp-0x10]; imul eax,[ebp-0xc]; mul dword [ebp-0x8]; jc sat (00478ccc);
+#   test eax,eax; jns 00478cd4 (skips MOV EAX,EBX); sat: mov ebx,0x7fffffff; nop
+[[patch]]
+id = "P6"
+va = 0x00478cbc
+original = "8b 45 f0 0f af 45 f4 8b 5d f8 0f af d8 39 d8 76 05 bb ff ff ff 7f"
+new = "8b 45 f0 0f af 45 f4 f7 65 f8 72 04 85 c0 79 08 bb ff ff ff 7f 90"
+effect = "Free disk space is computed without overflow, so a large disk no longer triggers the low-space warning."
+
+# P7: the hint line under the picture (00470b15 and its twin 00470bd4; the alignment is set once
+# in 00470a52). Centred under the drawn picture (chosen from mock-ups, 2026-11-17), placed under
+# the scaled picture, and the whole strip cleared instead of only up to 2000 px. The x of the
+# text comes from cave H (P4). Applied at every scale.
+[[patch]]
+id = "P7a"
+va = 0x00470ab9
+original = "6a 02"
+new = "6a 06"
+effect = "The hint text is centred (TA_CENTER) instead of right-aligned."
+
+[[patch]]
+id = "P7b"
+va = 0x00470b87
+original = "a1 dc c1 50 00"
+new = "a1 00 c2 50 00"
+effect = "The hint line sits under the drawn picture (its drawn height), not the buffer height."
+
+[[patch]]
+id = "P7c"
+va = 0x00470b95
+original = "68 d0 07 00 00 68 d0 07 00 00"
+new = "68 ff 7f 00 00 68 ff 7f 00 00"
+effect = "The hint strip is cleared across the whole window, not only the first 2000 pixels."
+
+[[patch]]
+id = "P7e"
+va = 0x00470be4
+original = "8b 35 dc c1 50 00"
+new = "8b 35 00 c2 50 00"
+effect = "The second hint routine also places the line under the drawn picture."
+
+[[patch]]
+id = "P7f"
+va = 0x00470bf3
+original = "68 d0 07 00 00 68 d0 07 00 00"
+new = "68 ff 7f 00 00 68 ff 7f 00 00"
+effect = "The second hint routine also clears the whole strip."
+
+[[patch]]
+id = "P8"
+va = 0x004741bc
+original = "8b 0d d8 c1 50 00 0f af d1 89 d0 c1 fa 1f f7 3d fc c1 50 00 8b 15 f4 c1 50 00 89 c1 29 d1 8b 15 dc c1 50 00 0f af d7 89 d0 c1 fa 1f f7 3d 00 c2 50 00 2b 05 f8 c1 50 00 eb 13"
+new = "8b 0d d8 c1 50 00 2b 15 f4 c1 50 00 0f af d1 89 d0 c1 fa 1f f7 3d fc c1 50 00 89 c1 2b 3d f8 c1 50 00 8b 15 dc c1 50 00 0f af d7 89 d0 c1 fa 1f f7 3d 00 c2 50 00 90 90 eb 13"
+effect = "Clicks land where they point on a centred, zoomed picture: the mouse mapping takes the draw origin off before dividing (design leg 11, 4.2)."
+
+# Picture scale (P4, src/cave.rs): where this edition keeps the numbers and functions the caves
+# use, and the nine sites they are reached from (legs 5 and 11). The site originals were read from the
+# disc executable by a script, not typed; src/cave.rs checks they name the addresses below.
+[engine]
+win_x = 0x0050ae74
+win_y = 0x0050ae78
+client_w = 0x0050ae7c
+client_h = 0x0050ae80
+hint_h = 0x0050ae8c
+full_client = 0x0050ae90
+hint_under_map = 0x0050aee0
+place_tail_word = 0x0049e05c
+buf_w = 0x0050c1d8
+buf_h = 0x0050c1dc
+draw_x = 0x0050c1f4
+draw_y = 0x0050c1f8
+draw_w = 0x0050c1fc
+draw_h = 0x0050c200
+scaled = 0x0050c204
+blit_ptr = 0x0050cddc
+hint_height_fn = 0x00470a52
+stretch_fn = 0x0047a9f0
+site_a_resume = 0x004726a9
+imp_get_client_rect = 0x0050d3c8
+imp_move_window = 0x0050d414
+imp_wsprintf = 0x0050d47c
+imp_mci_send_string = 0x0050d0a4
+
+[[site]]
+id = "A"
+va = 0x0047267e
+original = "8b 35 7c ae 50 00 8b 1d 80 ae 50 00 c7 05 90 ae 50 00 01 00 00 00 83 3d e0 ae 50 00 00 74 0c e8 b0 e3 ff ff a3 8c ae 50 00 29 c3"
+
+[[site]]
+id = "B"
+va = 0x004728ef
+original = "31 ed 89 2d 5c e0 49 00"
+
+[[site]]
+id = "C"
+va = 0x0047afde
+original = "ff 15 dc cd 50 00"
+
+[[site]]
+id = "E1"
+va = 0x00471b61
+original = "8b 44 24 10 03 05 78 ae 50 00"
+
+[[site]]
+id = "E2"
+va = 0x00471b72
+original = "8b 44 24 10 03 05 74 ae 50 00"
+
+[[site]]
+id = "H1"
+va = 0x00470bad
+original = "a1 d8 c1 50 00 01 c3"
+
+[[site]]
+id = "H2"
+va = 0x00470c0f
+original = "a1 d8 c1 50 00 01 c3"
+
+# The movie window (design leg 11, 4.3): its two MoveWindow calls.
+[[site]]
+id = "V1"
+va = 0x0046f85a
+original = "2e ff 15 14 d4 50 00"
+
+[[site]]
+id = "V2"
+va = 0x0046f67a
+original = "2e ff 15 14 d4 50 00"

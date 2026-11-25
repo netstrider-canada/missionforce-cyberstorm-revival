@@ -1,0 +1,29 @@
+MISSIONFORCE: CYBERSTORM REVIVAL {version}
+
+Copyright (c) 2026 netstrider-canada. Free and open-source software under the MIT licence (its full text is the first licence below). Source, help and problem reports: https://github.com/netstrider-canada/missionforce-cyberstorm-revival
+
+NOT SIERRA'S, NOT ACTIVISION'S, NOT GOG'S
+
+Revival is a fan-made program. It is not made by, affiliated with or endorsed by Sierra, Dynamix, Activision, Microsoft or GOG. No part of the game is included: you need your own CD or GOG copy, and Revival changes only the copy it makes on your computer. MissionForce: CyberStorm and Dynamix are trademarks of their owners; Sierra is a trademark of Activision Publishing, Inc. Activision has been part of Microsoft since October 2023.
+
+PRIVACY
+
+Revival collects nothing about you and sends nothing about you anywhere. It has no accounts, no analytics, no crash reporting and no advertising, and there is nothing to sell: I do not want your data. Revival itself only goes on the internet when you ask it to: to download Sierra's 1.1 update from the Internet Archive when you tick that box during an install, and, when you have turned on "Check for new versions", to ask GitHub for the newest Revival version number and to download that version when you press Update now. These are plain web requests that carry no more than any web page visit does. The Project page, Game manual and Report a problem buttons only open a page in your browser; a problem report is sent only if you post it yourself. Everything Revival writes stays on your computer, in the game folder you chose and in your own app-data folder, and Uninstall removes it.
+
+SIERRA'S OFFICIAL 1.1 UPDATE
+
+The optional 1.1 update is Sierra's own CSTORM11.EXE, kept by the Internet Archive (https://archive.org/details/CSTORM11_EXE). Revival fetches it only when you ask for it, checks it against a fingerprint, and never includes it.
+
+THANKS
+
+RBXIT by mj.Jernigan (juanitogan), https://github.com/juanitogan/rbxit, the existing CyberStorm patch whose write-ups of the sound formats and the save crash showed the way. His code is not in this project but he was the inspiration for this project. The GOG forum, DxWnd and CyberStorm Museum communities, for the resolution behaviour and the game's own help text; the Museum's web copy of the manual (https://www.corgo.org/cs-help/) is what Revival's Game manual button opens.
+
+{music}Personal thank you to Jeroen Tel (WAVE), who graciously allowed me to use the music you hear in the launcher. I used to loop while going to sleep as a kid, now I'm sharing it with you today with his blessing.
+
+ARTWORK
+
+The icon is "Missile mech" by Lorc, https://game-icons.net/1x1/lorc/missile-mech.html, under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), recoloured green on a dark tile for Revival.
+
+The banner on the first screen is "Space Backgrounds 3" by Rawdanitsu, https://opengameart.org/content/space-backgrounds-3, released under CC0, darkened and tinted green for Revival.
+
+OPEN-SOURCE CODE IN REVIVAL, THE DLL BESIDE THE GAME, AND THE MUSIC, EACH WITH ITS LICENCE IN FULL

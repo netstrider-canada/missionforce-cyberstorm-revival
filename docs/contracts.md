@@ -1,0 +1,191 @@
+# Module contracts
+
+The launcher is one Rust crate. Each module below has an owner during the build (one worker at a
+time) and a fixed public surface, so modules can be written in parallel and the integrator never
+has to guess. Everything is `#![forbid(unsafe_code)]` except the Win32 modules (`cdrom`, `ui`,
+`vorbis`, parts of `install`), where every `unsafe` block carries a one-line reason. No module
+touches the network. No test fixture contains a byte of Sierra's files: fixtures are generated.
+
+Error type: `pub type Result<T> = std::result::Result<T, Error>` with `Error` an enum in
+`src/error.rs` (`Io`, `Format(String)`, `Verify(String)`, `Unsupported(String)`), implementing
+`Display` in plain words a user can read in a dialog.
+
+## rbx (`src/rbx.rs`) — the game's archive format
+
+From RBXIT's `unrbx.py`/`rbx.py` (format facts): little-endian; header = 4 magic bytes
+`9E 9A A9 0B` then `u32 count`; directory = `count` entries of 16 bytes: 12-byte name (cp1252,
+NUL-padded, no NUL after 12) + `u32 absolute offset`; each file block at its offset = `u32 size`
+then `size` bytes; no padding, no compression. Directory entries are sorted by name; data blocks
+are in the original offset order and must be repacked in that order so the archive stays
+byte-comparable.
+
+```rust
+pub struct Entry { pub name: String, pub data: Vec<u8> }   // in data order
+pub struct Archive { pub entries: Vec<Entry> }
+impl Archive {
+    pub fn parse(bytes: &[u8]) -> Result<Archive>;         // validates magic, bounds, names
+    pub fn write(&self) -> Vec<u8>;                         // directory sorted by name, data in self.entries order
+}
+```
+Round-trip rule: `Archive::parse(&a.write())` equals `a`, and for an unmodified archive
+`write()` reproduces the input byte for byte (test with a synthetic archive built by the test).
+
+## wax (`src/wax.rs`) — the game's sound container
+
+30-byte header, little-endian, from RBXIT's `wax421.py`: `"WAX:"` (4) | `u32 kind` (1 = PCM,
+4 = Sierra ADPCM) | `u32 data_size` (PCM bytes after decode) | `u16 format_tag` (1) |
+`u16 channels` | `u32 sample_rate` | `u32 avg_bytes_per_sec` | `u16 block_align` |
+`u16 bits_per_sample` | `"da"` (2). Data starts at offset 30, no pad byte. Some headers lie:
+channels may say 2 for mono data; bits may say 8. The PCM rewrite sets `kind = 1`,
+`bits = 16`, `block_align = 2 * channels`, `avg = rate * block_align`, `data_size = decoded
+bytes`, and the channel count the decoder found.
+
+```rust
+pub struct Header { pub kind: u32, pub data_size: u32, pub channels: u16, pub rate: u32,
+                    pub avg: u32, pub block_align: u16, pub bits: u16 }
+pub fn parse_header(bytes: &[u8]) -> Result<(Header, &[u8])>;  // header + payload
+pub fn to_pcm(bytes: &[u8]) -> Result<Vec<u8>>;   // kind 1: returned unchanged; kind 4: decoded and re-headed
+```
+`to_pcm` on a kind-1 file returns the input unchanged (RBXIT leaves PCM files alone).
+
+## adpcm (`src/adpcm.rs`) — Sierra's IMA variant
+
+Standard IMA ADPCM step table (89 entries, 7..32767) and index table (-1,-1,-1,-1,2,4,6,8),
+one predictor and index per channel starting at 0. Nibble order, PROVEN against the oracle
+2026-11-17: each byte's LOW nibble is the first sample and the HIGH nibble the second (SoX reads
+the high nibble first by default, and `wax421.py`'s `-N` flips that, so "reversed" means reversed
+relative to SoX). The step is SoX's multiply form, `diff = (step * (2*m + 1)) >> 3` with m the
+low three bits of the code, not the textbook shift-and-add form (off by about 2 from the first
+sample). Every byte yields exactly two samples; nothing is added or dropped at the end.
+Output is signed 16-bit little-endian interleaved. There is no block structure and no header
+in the payload (SoX `-t ima` raw). Match SoX's raw-IMA behaviour exactly: predictor starts at
+0, index at 0, clamp predictor to i16, clamp index to 0..88, and the channel count is the
+header's unless the payload length shows mono (the test oracle decides this; implement
+`decode(payload, channels) -> Vec<i16>` and let `wax` pick the channel count).
+
+```rust
+pub fn decode(payload: &[u8], channels: usize) -> Vec<i16>;
+```
+Test vector: encode a known 16-bit ramp with a reference IMA encoder written in the test
+(standard nibble order), swap nibbles, decode, compare within IMA's known error.
+
+## pe (`src/pe.rs`) — minimal PE reader and section appender
+
+```rust
+pub struct Section { pub name: String, pub va: u32, pub vsize: u32, pub raw: u32, pub rawsize: u32, pub flags: u32 }
+pub struct Pe { pub image_base: u32, pub sections: Vec<Section>, pub section_align: u32, pub file_align: u32 }
+impl Pe {
+    pub fn parse(bytes: &[u8]) -> Result<Pe>;
+    pub fn va_to_offset(&self, va: u32) -> Option<usize>;   // through the section table only
+    /// Append a new section (name <= 8 bytes, flags e.g. 0x60000020 code|execute|read), fixing
+    /// NumberOfSections, SizeOfImage and the section table; returns the new section's VA.
+    pub fn append_section(bytes: &mut Vec<u8>, name: &str, data: &[u8], flags: u32) -> Result<u32>;
+}
+```
+Must handle this executable's quirks: Watcom PE with section names BEGTEXT/DGROUP, data
+directories the standard loaders accept but Ghidra could not map, image base 0x400000, and a
+DLL at 0x10000000. Test on a synthetic PE the test writes (headers + two sections).
+
+## patch (`src/patch.rs`) — the patch tables
+
+```rust
+#[derive(serde::Deserialize)] pub struct Patch { pub id: String, pub va: u32, pub original: String, pub new: String, pub effect: String, #[serde(default)] pub optional: bool }
+#[derive(serde::Deserialize)] pub struct Table { pub patch: Vec<Patch> }
+pub fn load(toml_text: &str) -> Result<Table>;
+/// Apply the selected patches to `bytes` (a PE image): for each, map va, compare the original
+/// bytes exactly (error names the id and the bytes found), then write. Returns the ids applied.
+pub fn apply(pe: &Pe, bytes: &mut [u8], table: &Table, select: &dyn Fn(&Patch) -> bool) -> Result<Vec<String>>;
+pub fn hex_bytes(s: &str) -> Result<Vec<u8>>;   // "74 4b" -> [0x74, 0x4b]
+```
+The tables ship inside the binary with `include_str!` from `patches/`.
+
+## cave (`src/cave.rs`) — the picture-scale code cave (P4)
+
+Implements `docs/investigation/leg5-scale-redesign.md` (sections 3 and 5) and
+`leg11-menu-zoom.md` (cave B rewritten, caves V1 and V2) exactly: builds the machine code for
+caves A, B, C, E1, E2, H, V1 and V2 and V1's format string for a factor F in 1..=3
+(hand-assembled x86-32 bytes, each instruction commented with its mnemonic), appends it as
+section `.lnch` (read + execute, never written at run time) through `Pe::append_section` with
+the scale byte at offset 0x300, and redirects nine sites after checking every original byte
+first: site A (`CALL caveA; JMP 004726a9` + NOPs over 43 bytes at 0047267e) and eight
+`CALL cave` + NOP sites, B 004728ef (8), C 0047afde (6), E1 00471b61 (10), E2 00471b72 (10),
+H1 00470bad (7), H2 00470c0f (7), V1 0046f85a (7) and V2 0046f67a (7) (1.00 addresses; each
+edition's table names its own). Relocation entries inside all nine are neutralised. The fixed
+patches P6, P7 and P8 (the mouse mapping) live in the table and are applied before the cave.
+
+```rust
+pub fn apply(bytes: &mut Vec<u8>, factor: u8) -> Result<()>;
+pub fn assemble(factor: u8, cave_va: u32) -> (Vec<u8>, Layout); // pure; unit-tested for every displacement
+pub fn ranges() -> Vec<(u32, u32)>;                              // the nine patched ranges
+```
+
+## editions (`src/editions.rs`)
+
+Loads `patches/editions.toml` (`include_str!`), identifies an edition from the SHA-256 of
+`CSTORM.exe` and `CWARSDLL.DLL`, exposes the expected patched archive sizes.
+
+## cstorm_set (`src/cstorm_set.rs`) — the game's 211-byte settings record
+
+Layout from `docs/investigation/leg2-engine.md` Q4. `pub const LEN: usize = 0xD3`.
+`pub struct CstormSet([u8; LEN])` with `default_for(cpu_class: u8, from_cd: bool)` reproducing
+00470d92's defaults, typed getters/setters for play_intro (0x00), music_volume (0x14),
+extra_terrain (0x18), menu_bar (0x1c), hint_on_menu (0x20), fill_screen (0x24),
+custom_cursors (0x28), stay_on_top (0x2c), and `to_bytes`/`from_bytes` (length-checked).
+
+## cdrom (`src/cdrom.rs`, Windows)
+
+`find_discs() -> Vec<Disc { letter, label }>` (DRIVE_CDROM drives with a loaded volume whose
+label is `CYBERSTORM1` or whose root holds `CSTORM\CSTORM.exe`), `toc(letter) -> Vec<Track {
+number, is_data, start_lba }>` through IOCTL_CDROM_READ_TOC (0x24000; MSF to LBA as
+(m*60+s)*75+f-150), `read_audio(letter, start_lba, sectors, progress) -> Vec<u8>` through
+IOCTL_CDROM_RAW_READ (0x2403E, RAW_READ_INFO { disk_offset = lba*2048, sector_count, track_mode
+= 2 CDDA }) in 20-sector chunks, retrying a failed chunk up to 50 times with a 50 ms sleep.
+Proven on the Windows test PC 2026-11-17 in PowerShell (three tracks, zero retries); port that logic.
+
+## vorbis (`src/vorbis.rs`, Windows) and `src/wav2ogg.c`
+
+`encode(pcm: &[i16], channels: u16, rate: u32, quality: f32) -> Vec<u8>` calling the C shim
+`wav2ogg_encode` (vorbis_info_init, vorbis_encode_init_vbr, comment, headers, analysis loop
+in 1024-frame blocks, ogg_stream pages to a write callback). The shim is ~80 lines of C.
+
+## install (`src/install.rs`, Windows)
+
+The eleven steps of design D4, each a function returning `Result<StepReport { name, hashes_before,
+hashes_after, notes }>`, orchestrated by `run(plan: &Plan, progress: &mut dyn FnMut(Progress))`.
+The whole game folder is rebuilt from `pristine\` whenever settings change (`rebuild_game`).
+`rebuild_game` ends by stamping `launcher_version` in `install.toml` with the running version
+when the record names this install; `recorded_version()` reads it back, and Welcome rebuilds the
+game folder before Play when it differs (design leg 12, D8).
+
+## fetch (`src/fetch.rs`) — downloads
+
+`download_spec(transport, &Spec, dir, cancel, progress, deadline) -> Result<PathBuf, Failure>`.
+A `Spec` names the start address, the allowed hosts (`Hosts::ArchiveOrg` for Sierra's update,
+`Hosts::GitHub` = `github.com` and `*.githubusercontent.com` for Revival's own), the file name,
+the exact size or a cap, and the SHA-256 when known. HTTPS only, redirects followed by this code
+and only to allowed hosts (at most 5), a `200` with an acceptable `Content-Length` before any
+body is read, the body hashed while written to `<name>.part` and renamed only when size and
+fingerprint match. `download_with` is `download_spec(Spec::sierra())`.
+
+## update_check (`src/update_check.rs`) — Revival's own updates (design leg 12)
+
+`Choice` is `%LOCALAPPDATA%\CyberStormRevival\update.toml` (`check`, off by default;
+`last_check_unix`; `latest_seen`; `last_result`); `due(now)` is true only when `check` is on and
+a day has passed. `latest_version(transport)` sends one GET to `LATEST_URL` and reads the tag from
+the redirect (`read_latest`: only `.../releases/tag/v<x>.<y>.<z>` of our own repository on
+github.com counts). `fetch_new_exe(source, ...)` gets `CyberStormRevival.new.exe` beside the
+running program, checked against the release's `SHA256SUMS`; `swap_files` renames the running
+file to `CyberStormRevival.old.exe` and the new one into its place (undoing the first rename if
+the second fails); `restart` starts it with `--updated-from <old>`. The test hook
+`--update-from <folder>` offers the release in a folder holding `CyberStormRevival.exe`,
+`SHA256SUMS` and `VERSION`, through every one of the same checks; it exists for
+`tools/self-update-test.sh` and nothing else.
+
+## settings (`src/settings.rs`), logging (`src/logging.rs`), report (`src/report.rs`), ui (`src/ui/`)
+
+Per design D6, D8, D9 and D3. `ui` owns `resources/dialogs.rc` (templates IDD_WELCOME,
+IDD_INSTALL, IDD_SETTINGS, IDD_PLAY, IDD_REPORT, IDD_REMOVE, IDD_CREDITS), `resources/app.rc` (includes dialogs.rc, the
+icon and the manifest), `resources/app.manifest` (asInvoker, PerMonitorV2, longPathAware,
+common-controls v6). Control ids in `src/ui/ids.rs`, shared with the `.rc` through the hand-written
+header `resources/ids.h`; the tests in `ids.rs` parse both files and `dialogs.rc` and fail when
+they drift (they run in the host `cargo test` through the `ui_ids` test module in `lib.rs`).

@@ -1,0 +1,69 @@
+[package]
+name = "missionforce-cyberstorm-revival"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Installs, fixes, configures and runs MissionForce: CyberStorm (1996) from the original CD on Windows 10 and 11"
+repository = "https://github.com/netstrider-canada/missionforce-cyberstorm-revival"
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "CyberStormRevival"
+path = "src/main.rs"
+
+[dependencies]
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+# The problem-report bundle (report.rs) and reading Sierra's update archive (update.rs).
+zip = { version = "4", default-features = false, features = ["deflate"] }
+# RTPatch reader for Sierra's official 1.1 update data (vendored, MIT; see vendor/VENDORED.md).
+# Without its "cli" feature it builds only the library, which needs only thiserror.
+rtptool = { path = "vendor/rtptool", default-features = false }
+
+# Microsoft's Win32 bindings, Windows only, so the pure modules test on a Linux host. Features are
+# the narrowest set the code uses; add a feature only together with the call that needs it.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security", # CreateFileW (cdrom: opening \\.\X: for the TOC and raw reads)
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Controls_RichEdit", # ui: the Credits text box, whose web addresses are links
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common", # ui: SHBrowseForFolderW's ITEMIDLIST (the folder pickers)
+    "Win32_UI_Input_KeyboardAndMouse", # ui: EnableWindow and SetFocus on dialog controls
+    "Win32_System_Com", # ui: CoInitializeEx for the shell dialogs, CoTaskMemFree for their results
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_Threading",
+    "Win32_System_Registry",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_Networking_WinHttp", # fetch: the download of Sierra's optional update, the one network use
+    "Win32_Media", # music: MMSYSERR_NOERROR
+    "Win32_Media_Audio", # music: waveOut for the launcher's own music (design leg 9)
+] }
+
+[build-dependencies]
+# Compiles the vendored libogg/libvorbis plus src/wav2ogg.c for the Windows target, and runs
+# windres on resources/app.rc. Honours CC_x86_64_pc_windows_gnu / AR_x86_64_pc_windows_gnu.
+cc = "1"
+# The launcher music build input (design leg 9): its sidecar is TOML and its SHA-256 is checked.
+sha2 = "0.10"
+toml = "0.9"
+
+[dev-dependencies]
+# Host-side tests only (the RBX/WAX pipeline, the patcher, the settings record); nothing from
+# the game is in the repo, the fixtures are synthetic.
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

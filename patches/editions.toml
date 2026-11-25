@@ -1,0 +1,86 @@
+# Known editions of MissionForce: CyberStorm, identified by the SHA-256 of the two files the
+# launcher patches. The launcher refuses an unknown pair and reports both hashes, so a new
+# edition can be added from a user's report without guessing.
+#
+# Hashes recorded from the author's disc (label CYBERSTORM1, ver.txt "Version 1.00  6/15/96  Main CD",
+# ESRB K-A badge, English/French/German folders) on 2026-11-17, on the Windows test PC
+# and verified byte for byte on a Linux host.
+
+[[edition]]
+id = "1.00a-en"
+name = "English v1.00 (CD)"
+supported = true
+cstorm_exe_sha256 = "c5d3cb8772442a131ebd5a6a84c725d31fd685311e98b4edaa89b822671d3e73"
+cstorm_exe_size = 709120
+cwarsdll_sha256 = "403836f812e5fa78f41954f77fe7d857d2285cf110cfd6a53a163892696f6787"
+cwarsdll_size = 327680
+cybdata1_size = 4229331
+cybdata1_sha256 = "eae52f28bfb7085bf5afbe9325e341462edb3dd274853d2cd5bc8bab001b39bb"
+cybdata2_size = 15306390
+cybdata3_size = 16805969
+cybdata4_size = 165223668
+# Sizes the three audio archives must have after our re-encode, equal to the RBXIT project's
+# published post-patch sizes (its wiki, read 2026-11-16).
+cybdata2_patched_size = 21107994
+cybdata3_patched_size = 35168363
+cybdata4_patched_size = 171410526
+exe_patches = "cstorm-1.00a-en.toml"
+dll_patches = "cwarsdll-1.00a-en.toml"
+
+# Sierra's official update (CSTORM11, English only), applied by Revival from the 1.00 disc when
+# the player ticks it (src/update.rs), or found already applied in a folder copy. Hashes from
+# three runs of Sierra's own patcher, 2026-11-18 (design leg 7, fact 12). The sound archives
+# are the 1.00 disc's, untouched by the update.
+[[edition]]
+id = "1.10a-en"
+name = "English v1.1 (CD with Sierra's official update)"
+supported = true
+cstorm_exe_sha256 = "ce1ce2b9d5dec874b800f7b9f0e2d6dd7a25634fdd0186e7b7e3639117eb67bc"
+cstorm_exe_size = 736256
+cwarsdll_sha256 = "723f7417fbca5478259b5ad82fe1a3bdb5ebad8ac0d04e01022e352b1cce290b"
+cwarsdll_size = 327680
+cybdata1_size = 4764886
+cybdata1_sha256 = "9d1f0dd01b8a957e71b65bca22057cd76afc3d7111002e58f2b4114970712538"
+cybdata2_size = 15306390
+cybdata3_size = 16805969
+cybdata4_size = 165223668
+cybdata2_patched_size = 21107994
+cybdata3_patched_size = 35168363
+cybdata4_patched_size = 171410526
+exe_patches = "cstorm-1.10a-en.toml"
+dll_patches = "cwarsdll-1.10a-en.toml"
+
+# The GOG release (product 2099484877, build 52460309105395541): Sierra's 1.10 with GOG's own
+# changes (design leg 7, section 3.4). Hashes from the maintainer's copy, 2026-11-18. Two sound archives
+# hold the disc's sounds in another order, so the fixed sizes are the disc's.
+[[edition]]
+id = "gog-1.1-en"
+name = "English v1.1 (GOG)"
+supported = true
+cstorm_exe_sha256 = "b9d950fe3682885943ae1e7fe1b68a1b1e7b9b0c6d44fa426459eb879965b181"
+cstorm_exe_size = 736256
+cwarsdll_sha256 = "9f5ec131509ae21dcb5b824b30080f28c2e7a8d099e62ac44fc8d7025f9844f9"
+cwarsdll_size = 327680
+cybdata1_size = 4764886
+cybdata1_sha256 = "9d1f0dd01b8a957e71b65bca22057cd76afc3d7111002e58f2b4114970712538"
+cybdata2_size = 15306390
+cybdata3_size = 16805969
+cybdata4_size = 165223668
+cybdata2_patched_size = 21107994
+cybdata3_patched_size = 35168363
+cybdata4_patched_size = 171410526
+exe_patches = "cstorm-gog-1.1-en.toml"
+dll_patches = "cwarsdll-gog-1.1-en.toml"
+
+# Not supported: no copy has been measured.
+[[edition]]
+id = "1.00b-fr"
+name = "French v1.00"
+supported = false
+note = "RBXIT names the crash site 100193d6 in the French and German DLL."
+
+[[edition]]
+id = "1.00b-de"
+name = "German v1.00"
+supported = false
+note = "See 1.00b-fr."

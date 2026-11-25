@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+<!-- markdownlint-disable MD024 -->
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-25
+
+### Added
+
+- Installs MissionForce: CyberStorm from your own CD into a folder of your choice, keeps an untouched copy of the disc's files beside it, and checks every file against a hash as it goes.
+- Works with the GOG copy too: Revival finds it by itself and only ever reads GOG's folder, so your GOG install keeps working.
+- Adds Sierra's official 1.1 update to a CD install, fetched from the Internet Archive and checked against a fingerprint, unless you choose No.
+- Makes the game start on Windows 10 and 11 with no compatibility mode, no wrapper and no display-mode switching.
+- Uses your whole screen: the battlefield fills the window, and a zoom setting (1x, 2x or 3x) makes everything bigger on large screens, including the menus, the base, the briefings and the movies.
+- Fixes saving and loading, which crashed the original on Windows 10 and 11.
+- Fixes the sound effects, which play as silence or noise on today's Windows.
+- Plays the CD music without the CD.
+- Stops a false "low on hard drive space" warning on large disks.
+- A settings screen for zoom, full screen or window, the bigger battlefield, the hint line, the opening movie, and the music and its volume.
+- A log of every install and every run, and a problem report you can attach to a bug report when the game stops with an error.
+- A Game manual button that opens the Herc Commander's Guide in your browser, because the game's own Help button no longer runs on Windows.
+- An optional check for new versions, off until you turn it on, that updates Revival with one click.
+- A Credits screen with every licence in full; each web address on it opens in your browser.
+- Uninstall, which removes everything Revival made and offers to keep your saved games.
+- Plays "Stranglehold" by Jeroen Tel (WAVE) while you are in Revival, with his permission. One button turns it off.

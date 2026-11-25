@@ -1,0 +1,178 @@
+/* Revival's seven dialog templates (design D3). Included by app.rc after windows.h and
+   ids.h. Standard controls only, the shell font (DS_SHELLFONT + Segoe UI 9), sizes in dialog
+   units so the PerMonitorV2 manifest lets Windows scale them with the monitor's DPI.
+   Every id used here must be defined in ids.h: the tests in src/ui/ids.rs check it. */
+
+/* Common style for every screen: a top-level window of its own (the screens replace each
+   other rather than stacking), centred, with a taskbar button. */
+#define CS_DLG_STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+
+/* ---- 1. Welcome --------------------------------------------------------------------- */
+/* Welcome grows a Music row above Credits only in a build with a track (design leg 9, C9);
+   the Game manual row sits under Project page in every build (design leg 13, D1). */
+#ifdef REVIVAL_MUSIC
+#define WELCOME_H 310
+#define CREDITS_Y 258
+#define QUIT_Y 280
+#else
+#define WELCOME_H 278
+#define CREDITS_Y 226
+#define QUIT_Y 248
+#endif
+IDD_WELCOME DIALOGEX 0, 0, 340, WELCOME_H
+STYLE CS_DLG_STYLE
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "MissionForce: CyberStorm Revival"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    CONTROL         "", IDC_WELCOME_BANNER, "Static", SS_BITMAP | SS_CENTERIMAGE, 0, 0, 340, 36
+    CONTROL         "Use this launcher to:", IDC_WELCOME_NOTICE, "SysLink", 0, 10, 44, 320, 12
+    PUSHBUTTON      "&Play", IDC_WELCOME_PLAY, 10, 58, 80, 16, WS_DISABLED
+    LTEXT           "Launch the game. Requires INSTALL to be completed first.", -1, 98, 58, 232, 9
+    DEFPUSHBUTTON   "&Install...", IDC_WELCOME_INSTALL, 10, 80, 80, 16
+    LTEXT           "Install MissionForce: CyberStorm from your own CD or GOG copy and automatically apply our patch so your install works on Win 10/11, fixes bugs, and enables quality of life enhancements (like higher resolutions).", -1, 98, 80, 232, 34
+    PUSHBUTTON      "&Settings...", IDC_WELCOME_SETTINGS, 10, 120, 80, 16, WS_DISABLED
+    LTEXT           "Customize the fixes, enhancements, and changes to your taste. Requires INSTALL to be completed first.", -1, 98, 120, 232, 18
+    PUSHBUTTON      "Project p&age", IDC_WELCOME_PROJECT, 10, 148, 80, 16
+    LTEXT           "Bring you to the Revival project page where you can report bugs, request enhancements, or just chat.", -1, 98, 148, 232, 18
+    PUSHBUTTON      "&Game manual", IDC_WELCOME_MANUAL, 10, 174, 80, 16
+    LTEXT           "Read the game's manual (the Herc Commander's Guide) in your browser.", -1, 98, 174, 232, 18
+    PUSHBUTTON      "&Uninstall...", IDC_WELCOME_REMOVE, 10, 200, 80, 16
+    LTEXT           "Uninstalls anything this launcher has installed. Your save games are kept.", -1, 98, 200, 232, 18
+#ifdef REVIVAL_MUSIC
+    PUSHBUTTON      "&Music off", IDC_WELCOME_MUSIC, 10, 226, 80, 16
+    CONTROL         "", IDC_WELCOME_MUSIC_NOTE, "SysLink", WS_TABSTOP, 98, 226, 232, 26
+#endif
+    PUSHBUTTON      "&Credits...", IDC_WELCOME_CREDITS, 10, CREDITS_Y, 80, 16
+    LTEXT           "Who made Revival, what it is built from, and the licences.", -1, 98, CREDITS_Y, 232, 9
+    PUSHBUTTON      "&Quit", IDC_WELCOME_QUIT, 10, QUIT_Y, 80, 16
+    LTEXT           "Close the launcher, return to real life.", -1, 98, QUIT_Y, 232, 9
+END
+
+/* ---- 2. Install --------------------------------------------------------------------- */
+IDD_INSTALL DIALOGEX 0, 0, 300, 146
+STYLE CS_DLG_STYLE
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Install CyberStorm"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT           "Where is your game?", IDC_INSTALL_HEAD, 10, 8, 280, 14, SS_NOPREFIX
+    /* page 1: Where is your game? */
+    AUTORADIOBUTTON "", IDC_INSTALL_ROW1, 16, 28, 274, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "", IDC_INSTALL_ROW2, 16, 41, 274, 10
+    AUTORADIOBUTTON "", IDC_INSTALL_ROW3, 16, 54, 274, 10
+    AUTORADIOBUTTON "", IDC_INSTALL_ROW4, 16, 67, 274, 10
+    LTEXT           "", IDC_INSTALL_NONE, 16, 28, 274, 52, SS_NOPREFIX | NOT WS_VISIBLE
+    LTEXT           "", IDC_INSTALL_HINT, 16, 82, 274, 18, SS_NOPREFIX
+    PUSHBUTTON      "&Look again", IDC_INSTALL_LOOK, 16, 102, 70, 14, WS_GROUP
+    PUSHBUTTON      "&Pick a folder...", IDC_INSTALL_PICK, 90, 102, 110, 14
+    /* page 2: Where should it go? */
+    EDITTEXT        IDC_INSTALL_DEST, 16, 30, 200, 14, ES_AUTOHSCROLL | WS_GROUP | NOT WS_VISIBLE
+    PUSHBUTTON      "&Change...", IDC_INSTALL_CHANGE, 222, 29, 68, 14, NOT WS_VISIBLE
+    LTEXT           "", IDC_INSTALL_DEST_NOTE, 16, 50, 274, 36, SS_NOPREFIX | NOT WS_VISIBLE
+    /* page 3: Add Sierra's official 1.1 update? */
+    AUTORADIOBUTTON "No, keep the original game", IDC_INSTALL_UPD_NO, 16, 30, 274, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
+    AUTORADIOBUTTON "Yes: adds hot-seat and play-by-email games and opportunity fire", IDC_INSTALL_UPD_YES, 16, 44, 274, 20, BS_MULTILINE | BS_TOP | NOT WS_VISIBLE
+    LTEXT           "", IDC_INSTALL_UPD_NOTE, 28, 68, 262, 18, SS_NOPREFIX | NOT WS_VISIBLE
+    PUSHBUTTON      "I &already have the patch file...", IDC_INSTALL_UPD_FILE, 28, 90, 140, 14, WS_GROUP | NOT WS_VISIBLE
+    /* page 4: Installing... */
+    CONTROL         "", IDC_INSTALL_PROGRESS, "msctls_progress32", WS_BORDER | NOT WS_VISIBLE, 16, 34, 274, 10
+    LTEXT           "", IDC_INSTALL_STATUS, 16, 50, 274, 32, SS_NOPREFIX | NOT WS_VISIBLE
+    /* page 5: CyberStorm was installed and patched */
+    AUTOCHECKBOX    "Put a shortcut to the launcher on my &Desktop", IDC_INSTALL_SHORTCUT, 16, 30, 274, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
+    AUTOCHECKBOX    "Check for new &versions of Revival when it starts", IDC_INSTALL_UPDATES, 16, 44, 274, 10, WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "", IDC_INSTALL_UPDATES_NOTE, 28, 56, 262, 18, SS_NOPREFIX | NOT WS_VISIBLE
+    LTEXT           "", IDC_INSTALL_DONE_NOTE, 16, 78, 274, 40, SS_NOPREFIX | NOT WS_VISIBLE
+    /* buttons; Next and Install share one place, one shown at a time; Finish stands alone in Cancel's place */
+    PUSHBUTTON      "< &Back", IDC_INSTALL_BACK, 115, 124, 55, 14, WS_GROUP | NOT WS_VISIBLE
+    PUSHBUTTON      "&Next >", IDC_INSTALL_NEXT, 175, 124, 55, 14
+    PUSHBUTTON      "&Install", IDC_INSTALL_GO, 175, 124, 55, 14, NOT WS_VISIBLE
+    PUSHBUTTON      "&Finish", IDC_INSTALL_FINISH, 235, 124, 55, 14, NOT WS_VISIBLE
+    PUSHBUTTON      "Cancel", IDC_INSTALL_CANCEL, 235, 124, 55, 14
+END
+
+/* ---- 3. Settings -------------------------------------------------------------------- */
+IDD_SETTINGS DIALOGEX 0, 0, 300, 300
+STYLE CS_DLG_STYLE
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Game settings"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT           "Your screen:", IDC_SET_SCREEN, 10, 10, 280, 8, SS_NOPREFIX
+    LTEXT           "", IDC_SET_VERSION, 10, 21, 280, 16, SS_NOPREFIX
+    LTEXT           "&Zoom:", -1, 10, 44, 60, 8
+    COMBOBOX        IDC_SET_SCALE, 72, 42, 218, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Zooming in makes everything (map, units, text, etc) appear bigger on your screen (makes it easier to see at high resolutions) at the cost of less battlefield space (bigger tiles = less tiles shown).", -1, 72, 58, 218, 34
+    AUTORADIOBUTTON "&Full screen", IDC_SET_FULLSCREEN, 10, 96, 90, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "In a &window (less tested)", IDC_SET_WINDOW, 110, 96, 180, 10
+    AUTOCHECKBOX    "&Bigger battlefield: see much more of the map on modern monitors and resolutions", IDC_SET_EXTRA_TERRAIN, 10, 112, 280, 18, BS_MULTILINE | BS_TOP | WS_GROUP | WS_TABSTOP
+    LTEXT           "Off: the original 1996 view.", -1, 22, 131, 268, 8
+    AUTOCHECKBOX    "Show &hints in the menu bar", IDC_SET_HINT_ON_MENU, 10, 144, 280, 10, WS_TABSTOP
+    LTEXT           "Off: hints show under the map.", -1, 22, 155, 268, 8
+    AUTOCHECKBOX    "Play the &opening movie", IDC_SET_PLAY_INTRO, 10, 168, 280, 10, WS_TABSTOP
+    AUTOCHECKBOX    "&Animate water and lights", IDC_SET_COLOUR_FIX, 10, 182, 280, 10, WS_TABSTOP
+    LTEXT           "&Music:", -1, 10, 202, 60, 8
+    COMBOBOX        IDC_SET_MUSIC, 72, 200, 80, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "&Volume:", -1, 10, 220, 60, 8
+    EDITTEXT        IDC_SET_VOLUME, 72, 218, 40, 14, ES_NUMBER
+    LTEXT           "0 to 100", -1, 117, 220, 60, 8
+    AUTOCHECKBOX    "Check for &new versions of Revival when it starts", IDC_SET_UPDATES, 10, 238, 280, 10, WS_TABSTOP
+    LTEXT           "", IDC_SET_UPDATES_NOTE, 22, 249, 268, 16, SS_NOPREFIX
+    LTEXT           "", IDC_SET_STATUS, 10, 268, 280, 10, SS_NOPREFIX
+    PUSHBUTTON      "Use &recommended settings", IDC_SET_RECOMMENDED, 10, 280, 110, 14
+    DEFPUSHBUTTON   "&Save", IDC_SET_SAVE, 165, 280, 60, 14
+    PUSHBUTTON      "Cancel", IDC_SET_CANCEL, 230, 280, 60, 14
+END
+
+/* ---- 4. Play ------------------------------------------------------------------------ */
+IDD_PLAY DIALOGEX 0, 0, 240, 82
+STYLE CS_DLG_STYLE
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "MissionForce: CyberStorm Revival"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT           "Starting the game...", IDC_PLAY_STATE, 10, 10, 220, 40, SS_NOPREFIX
+    PUSHBUTTON      "&Report a problem...", IDC_PLAY_REPORT, 10, 60, 100, 14, NOT WS_VISIBLE
+    DEFPUSHBUTTON   "Close", IDC_PLAY_QUIT, 170, 60, 60, 14, WS_DISABLED
+END
+
+/* ---- 5. Report a problem ------------------------------------------------------------ */
+IDD_REPORT DIALOGEX 0, 0, 300, 162
+STYLE CS_DLG_STYLE
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Report a problem"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT           "", IDC_REPORT_INFO, 10, 10, 280, 34, SS_NOPREFIX
+    DEFPUSHBUTTON   "&Create report", IDC_REPORT_CREATE, 10, 48, 90, 14
+    LTEXT           "", IDC_REPORT_PATH, 10, 68, 280, 18, SS_NOPREFIX
+    PUSHBUTTON      "&Show the file", IDC_REPORT_OPEN_FOLDER, 10, 90, 90, 14, WS_DISABLED
+    PUSHBUTTON      "Open a &bug report", IDC_REPORT_OPEN_ISSUE, 105, 90, 100, 14, WS_DISABLED
+    LTEXT           "", IDC_REPORT_STEP, 10, 110, 280, 24, SS_NOPREFIX
+    PUSHBUTTON      "Close", IDC_REPORT_CLOSE, 230, 140, 60, 14
+END
+
+/* ---- 6. Remove ---------------------------------------------------------------------- */
+IDD_REMOVE DIALOGEX 0, 0, 280, 128
+STYLE CS_DLG_STYLE
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Uninstall CyberStorm"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT           "", IDC_REMOVE_TEXT, 10, 10, 260, 70, SS_NOPREFIX
+    AUTOCHECKBOX    "&Keep my saved games (moved to your Documents folder)", IDC_REMOVE_KEEP, 10, 84, 260, 12
+    PUSHBUTTON      "&Uninstall", IDC_REMOVE_GO, 140, 106, 60, 14
+    DEFPUSHBUTTON   "Cancel", IDC_REMOVE_CANCEL, 210, 106, 60, 14
+END
+
+/* ---- 7. Credits (design leg 10) ------------------------------------------------------ */
+IDD_CREDITS DIALOGEX 0, 0, 340, 236
+STYLE CS_DLG_STYLE
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Credits and licences"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    CONTROL         "", IDC_CREDITS_HEAD, "SysLink", WS_TABSTOP, 10, 8, 320, 18
+    CONTROL         "", IDC_CREDITS_TEXT, "RICHEDIT50W", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER | WS_TABSTOP, 10, 30, 320, 176
+    DEFPUSHBUTTON   "Close", IDC_CREDITS_CLOSE, 270, 214, 60, 14
+END

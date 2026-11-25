@@ -1,0 +1,54 @@
+/* The launcher's resources: icon, manifest and the five dialog templates (contracts.md, ui).
+   Compiled by build.rs with windres, run inside resources/ so these relative names resolve. */
+#include <windows.h>
+#include "ids.h"
+
+/* Taskbar, title bar and Explorer icon, 16 to 256 px, and the Welcome banner, both built by
+   tools/make-art.sh from the free artwork in art/ (credits there and in the README). */
+IDI_APP ICON "app.ico"
+IDB_BANNER BITMAP "banner.bmp"
+
+/* asInvoker, PerMonitorV2, longPathAware, common controls v6. */
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+
+#include "dialogs.rc"
+
+/* Version information shown in Explorer's Properties > Details. The numbers come from
+   Cargo.toml: build.rs passes VER_MAJOR, VER_MINOR, VER_PATCH and VER_STR to windres. A program
+   with no version block is one of the features generic antivirus detections weigh (ESET deleted
+   the first build, which had none, as Win64/Agent_AGen.TRC on 2026-11-17). */
+#ifndef VER_MAJOR
+#define VER_MAJOR 0
+#define VER_MINOR 0
+#define VER_PATCH 0
+#define VER_STR "0.0.0"
+#endif
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     VER_MAJOR, VER_MINOR, VER_PATCH, 0
+PRODUCTVERSION  VER_MAJOR, VER_MINOR, VER_PATCH, 0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName",      "netstrider"
+      VALUE "FileDescription",  "MissionForce: CyberStorm Revival: installs, fixes and runs the 1996 game from the original CD"
+      VALUE "FileVersion",      VER_STR
+      VALUE "InternalName",     "CyberStormRevival"
+      VALUE "LegalCopyright",   "Copyright (c) 2026 netstrider-canada. MIT licence."
+      VALUE "OriginalFilename", "CyberStormRevival.exe"
+      VALUE "ProductName",      "MissionForce: CyberStorm Revival"
+      VALUE "ProductVersion",   VER_STR
+      VALUE "Comments",         "Source: https://github.com/netstrider-canada/missionforce-cyberstorm-revival"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

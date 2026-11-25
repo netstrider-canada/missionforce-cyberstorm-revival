@@ -1,0 +1,12 @@
+# Cross-build for Windows from Linux: `cargo build --release --target x86_64-pc-windows-gnu`.
+# Static CRT so the one file depends only on the DLLs every Windows 10/11 machine ships.
+# --no-insert-timestamp: the linker leaves the PE header's link time at zero, so two builds of
+# the same commit with the same toolchain give byte-identical exes anyone can compare against
+# the published hash (release-trust design D9).
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-Wl,--no-insert-timestamp"]
+
+[env]
+CC_x86_64_pc_windows_gnu = "x86_64-w64-mingw32-gcc"
+AR_x86_64_pc_windows_gnu = "x86_64-w64-mingw32-ar"
