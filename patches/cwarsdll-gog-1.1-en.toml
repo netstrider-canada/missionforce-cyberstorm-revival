@@ -3,6 +3,11 @@
 # dialog's hook at a bare RET to dodge the save/load crash; G2 puts MFC's hook back (its
 # relocation entry is still in the file, so it is kept) and D1 fixes the crash as on every
 # other edition.
+#
+# D2 (design leg 15): the same bytes as the 1.00 table's D2 at 0x40 higher (the hook procedure
+# 10016ec1 is byte-identical to 1.00's at 10016e81); see the 1.00 table for what it does.
+# D2a 10016f39: 74 0f -> 74 5f, JZ 10016f9a (the existing XOR EAX,EAX; JMP out).
+# D2b 10016f42: 50 e8 c9 30 00 00 8b f0 -> 8b e8 eb d9 90 90 90 90, MOV EBP,EAX; JMP 10016f1f.
 
 [[patch]]
 id = "G2"
@@ -19,3 +24,19 @@ original = "83 7d 0c 30 0f 85 1e 00 00 00 e9 00 00 00 00"
 new = "83 7d e4 00 74 30 83 7d 0c 30 75 1c 90 90 90"
 effect = "Common-dialog hook skips its virtual calls when MFC has no window object, instead of reading address 0 (save and load crash)."
 credit = "Crash site named by the RBXIT project (mj.Jernigan); fix derived from the decompiled code."
+
+[[patch]]
+id = "D2a"
+va = 0x10016f39
+original = "74 0f"
+new = "74 5f"
+effect = "File dialog hook returns 'not handled' when no window up the chain has an MFC object, instead of reading address 0 (crash when Save or Open is pressed)."
+credit = "Fault found from the public crash report (issue #1) and the decompiled code."
+
+[[patch]]
+id = "D2b"
+va = 0x10016f42
+original = "50 e8 c9 30 00 00 8b f0"
+new = "8b e8 eb d9 90 90 90 90"
+effect = "File dialog hook looks up every parent window in turn for MFC's object, not only the first."
+credit = "Fault found from the public crash report (issue #1) and the decompiled code."

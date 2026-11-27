@@ -62,6 +62,9 @@ pub(crate) const WM_UPDATE_PROGRESS: u32 = WM_APP + 4;
 /// Update worker -> Welcome: the new version is in place and started, or why not (payload
 /// `Result<(), fetch::Failure>`).
 pub(crate) const WM_UPDATE_DONE: u32 = WM_APP + 5;
+/// Game worker -> Play: the game's process exists, so Play hides itself until the game ends
+/// (payload `()`).
+pub(crate) const WM_GAME_STARTED: u32 = WM_APP + 6;
 
 /// What the update check found and where Welcome is, shared with the check's worker thread.
 #[derive(Default)]

@@ -1,11 +1,13 @@
-//! Screen 4, Play (IDD_PLAY): runs `install::launch` on a worker thread and shows the elapsed
-//! time until the game exits. A normal exit returns straight to Welcome (the details go to the
-//! log only); a non-zero exit or a failed start says so in plain words and offers Report a
-//! problem. Close stays disabled while the game runs.
+//! Screen 4, Play (IDD_PLAY): runs `install::launch` on a worker thread. Once the game's process
+//! exists the window hides (no taskbar button) so it does not sit beside a windowed game; when
+//! the game exits it is shown again where it was, in front. A normal exit returns straight to
+//! Welcome (the details go to the log only); a non-zero exit or a failed start says so in plain
+//! words and offers Report a problem. A failed start never hides the window. Close stays
+//! disabled while the game runs.
 
 use super::ids::*;
 use super::win::{self, Screen, Target};
-use super::{App, WM_WORK_DONE};
+use super::{App, WM_GAME_STARTED, WM_WORK_DONE};
 use crate::error::Result;
 use crate::install::{self, RunOutcome};
 use crate::logging;
@@ -29,6 +31,8 @@ struct PlayScreen {
     started_at: u64,
     /// The run to record in launcher.toml.
     outcome: Option<RunOutcome>,
+    /// The window is hidden while the game runs.
+    hidden: bool,
 }
 
 impl Screen for PlayScreen {
@@ -36,7 +40,9 @@ impl Screen for PlayScreen {
         let copy = self.settings.clone();
         let target = Target::new(h);
         let started = win::spawn("game", move || {
-            let r: Result<RunOutcome> = install::launch(&copy);
+            let r: Result<RunOutcome> = install::launch(&copy, || {
+                win::post(target, WM_GAME_STARTED, ());
+            });
             win::post(target, WM_WORK_DONE, r);
         });
         if !started {
@@ -73,6 +79,15 @@ impl Screen for PlayScreen {
     }
 
     fn app_message(&mut self, h: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) {
+        if msg == WM_GAME_STARTED {
+            // SAFETY: WM_GAME_STARTED is posted once by the game worker with a () payload.
+            let () = unsafe { win::take(lp) };
+            if self.running {
+                self.hidden = true;
+                win::show_dialog(h, false);
+            }
+            return;
+        }
         if msg != WM_WORK_DONE {
             return;
         }
@@ -81,6 +96,11 @@ impl Screen for PlayScreen {
         let r: Result<RunOutcome> = unsafe { win::take(lp) };
         self.running = false;
         win::kill_timer(h, TIMER_CLOCK);
+        if self.hidden {
+            // Back where it was and in front, before Welcome or the error text takes over.
+            self.hidden = false;
+            win::show_dialog(h, true);
+        }
         let text = match r {
             Ok(o) => {
                 self.exit = Some(o.exit_code);
@@ -128,6 +148,7 @@ pub fn show(app: &mut App) -> bool {
         log_line: String::new(),
         started_at: 0,
         outcome: None,
+        hidden: false,
     };
     let (_, s) = win::show(IDD_PLAY, s);
     if let (Some(o), Some(current)) = (&s.outcome, app.settings.as_mut()) {

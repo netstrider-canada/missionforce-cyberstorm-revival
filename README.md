@@ -5,7 +5,7 @@
 1. Installs MissionForce: CyberStorm (Dynamix and Sierra, 1996) from your original CD or from your purchased GOG copy
 2. Fixes all known bugs
 3. Makes it work in Windows 10 and 11
-4. Offers you modern zoom and resolution settings to make it play well with modern monitors and resolutions
+4. Makes the picture as large as your screen or window allows, in full screen or in a window you can resize
 5. Launches the game. 
 
 It is one file you run from any folder, with nothing else to install.
@@ -33,7 +33,7 @@ Use Revival and click **Play** any time you want to play.
 ## What this tool doesn't do
 
 - It doesn't include the game. You need the original CD, version 1.00 (the North American English release), or the GOG release. The French and German discs are not supported yet but I'm happy to add support for them if someone provides one.
-- It doesn't change the game's layout. Zoom 2x or 3x doubles or triples everything: the battle, the menus, the base screens, the briefings and the movies.
+- It doesn't change the game's layout. The menus, the base screens, the briefings and the movies are made larger as they are, with black bars at the sides on a wide screen. Only the battle can use the extra width, when `Bigger battlefield` is on.
 - It doesn't do multiplayer. The modem and network play of 1996 is not restored.
 - It isn't code-signed, so Windows SmartScreen shows a warning the first time you run it. Click More info, then Run anyway.
 
@@ -43,13 +43,13 @@ Revival collects nothing about you and sends nothing about you anywhere. It has 
 
 ## How it works
 
-Revival is a single native Windows executable written in Rust, with no runtime to install. Everything it changes in the game is a byte patch recorded in a table ([`patches/`](patches/)) that names the original bytes, the new bytes and the effect; the patcher refuses to touch a file whose bytes don't match, and hashes the result. The game folder is always rebuilt from the untouched copy, so a settings change never patches an already patched file.
+Revival is a single native Windows executable written in Rust, with no runtime to install. Everything it changes in the game is a byte patch recorded in a table ([`patches/`](patches/)) that names the original bytes, the new bytes and the effect, with one exception: to draw the picture at any size, the game is given a small helper file of Revival's own, `CSFIT.DLL`, built from the C source in [`csfit/`](csfit/). The patcher refuses to touch a file whose bytes don't match, and hashes the result. The game folder is always rebuilt from the untouched copy, so a settings change never patches an already patched file.
 
 - **The 256-colour check.** When the game creates its drawing surface it asks Windows for the system palette and gives up if it gets nothing back. That check is turned into two no-ops. Nothing else in the engine needs a palette: it draws 8-bit bitmaps through ordinary GDI calls, which Windows still supports.
-- **Zoom.** The game has a stretch mode left over from its 4:3 days, but nothing in it ever switches that mode on. A small code cave appended to the executable divides the render size by the chosen factor, rounds the width to a multiple of 4 (the engine's row stride is the width, so an odd width shears the picture), and draws every frame that many times larger through the game's own stretch routine. The picture sits in the top-left corner, which is where the game's own mouse arithmetic is exact. Two smaller hooks open the map menu at the cursor and centre the hint line under the picture.
+- **Fitting the picture.** The game draws a fixed 640 x 480 picture for everything except the battle, and it has a stretch mode left over from its 4:3 days that nothing ever switches on. Revival points the game's drawing at `CSFIT.DLL`, which works out the largest picture that fits the screen or window with its shape kept, and draws each frame at that size: only the part that changed, with sharp pixels or with a smooth filter. The battle is made as wide as the screen at the same enlargement as the menus, so it fills the screen. The mouse lands exactly at any size, the map menu and the movies are placed to match, and in Window mode the picture follows the window as you resize it.
 - **Free disk space.** The game multiplies free clusters by cluster size in 32 bits, which wraps on any large disk. The patch does the same sum in 64 bits and treats anything over 2 GB as plenty.
 - **Terrain colour cycling.** The animated water and lights update the palette through a call that does nothing on a modern desktop; an optional patch routes them through the surface's own colour table instead.
-- **Saving and loading.** The game's dialog code calls a method on a window object that doesn't exist on current Windows, for two messages it never needed to handle. The patch skips those two messages.
+- **Saving and loading.** The game code, during saving and loading, calls window objects that don't exist on current Windows and causes an error message to pop. The patch bypasses those calls to resolve the error messages.
 - **Sound.** The disc's sound archives hold most effects as 4-bit ADPCM with the nibble order reversed from the usual, which no current codec plays. Revival unpacks the three archives, decodes every compressed sound to 16-bit PCM, rewrites the headers and repacks the archives in their original order.
 - **Music.** The tracks are read raw from the disc and stored as Ogg Vorbis. The game's CD-audio calls go to a renamed build of ogg-winmm (`WINMX.DLL`) placed beside the game; the executable's import of `WINMM.dll` is pointed at it, because Windows ignores a `winmm.dll` placed beside a program.
 - **Sierra's 1.1 update.** Sierra shipped the update as a self-applying patch program. Revival never runs it: it reads Sierra's patch data with a small open-source RTPatch reader, builds the updated files in memory from your disc's, checks every one against a fingerprint taken from Sierra's own patcher, and keeps them as a second untouched copy beside the disc's. The one file in the update that installed a long-closed online service is never unpacked. If anything does not match, the game is installed as version 1.00 and Revival says so.
@@ -62,7 +62,7 @@ The engine facts behind each patch (addresses, call sites, the settings record l
 
 - **Unit tests** run on every build without any game data: the archive and sound code round-trips synthetic archives and decodes a known ADPCM vector; the patcher refuses wrong original bytes; the code cave assembles to the bytes checked against a disassembly; the settings record is exactly 211 bytes; the disc table of contents is parsed from a captured byte dump.
 - **Byte-for-byte checks against a reference.** The sound fix was run on the three real archives and compared with the output of the community's existing patch: all three archives matched, byte for byte.
-- **Under Wine on Linux**, from an image of the original disc: the unpatched game is run first to prove it fails exactly as it does on Windows 10 and 11, then Revival installs and runs the patched game at full screen with a saved game loaded, and at zoom 1x, 2x and 3x on 1080p and 4K screens, with clicks, the map menu and the hint line checked at each scale. The low-disk warning was checked on a disk that is really full (it still warns) and on one whose free space made the original overflow (it no longer warns). Uninstall was checked end to end: after an install, a desktop shortcut, a problem report and a saved game, Uninstall left only the saved game (moved to Documents) and a file the test had put in the game folder itself, and the registry exactly as it was.
+- **Under Wine on Linux**, from an image of the original disc: the unpatched game is run first to prove it fails exactly as it does on Windows 10 and 11, then Revival installs and runs the patched game at full screen with a saved game loaded, on five screen sizes from 1366 x 768 to 5120 x 1440 and in a window dragged wide, tall and down to its smallest size, with the smooth filter off and on, and with clicks, the map menu and the movies checked at each size. The low-disk warning was checked on a disk that is really full (it still warns) and on one whose free space made the original overflow (it no longer warns). Uninstall was checked end to end: after an install, a desktop shortcut, a problem report and a saved game, Uninstall left only the saved game (moved to Documents) and a file the test had put in the game folder itself, and the registry exactly as it was.
 - **Every release is security and privacy scanned**: two antivirus engines and a check for personal details on the files that ship, and CodeQL on this source. Some antivirus programs may flag Revival by mistake, because it changes the game's EXE file (which malware also does). Revival lists its scan results and fingerprints on the [GitHub project page](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/releases), so you can check your copy. Every false alarm is reported to the antivirus company.
 
 ## Building
@@ -71,6 +71,8 @@ On Linux with the Rust toolchain, the `x86_64-pc-windows-gnu` target and MinGW-w
 
 ```text
 tools/build-ogg-winmm.sh                                   # the CD-audio DLL (32-bit), from the vendored sources
+tools/build-csfit.sh                                       # the picture helper DLL (32-bit), from csfit/
+tools/csfit-test.sh                                        # its unit tests, on the host
 cargo test                                                 # the unit tests, on the host
 cargo build --release --target x86_64-pc-windows-gnu       # CyberStormRevival.exe
 ```

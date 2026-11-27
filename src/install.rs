@@ -17,11 +17,11 @@
 //! 5. **Game folder** `<dest>\game\` rebuilt from `pristine\CSTORM\` with the update layer on
 //!    top, keeping every file the game or the launcher wrote there (saved games, `CSTORM.SET`,
 //!    the ripped music).
-//! 6. **DLL fix** (save/load crash, patch D1).
+//! 6. **DLL fix** (the save and load crashes: patch D1, and D2 for pressing Save or Open).
 //! 7. **Audio fix**: the three sound archives' ADPCM sounds decoded to PCM, checked against the
 //!    sizes the community fix produces.
 //! 8. **Executable**: rebuilt from the pristine copy with the edition's table (P1, P3
-//!    optional, P5 music, ...) and the picture-scale cave P4.
+//!    optional, P5 music, ...) and the picture-fit cave P4, with `CSFIT.DLL` written beside it.
 //! 9. **Music**: the CD's audio tracks ripped to `Music\TrackNN.ogg`, plus `WINMX.DLL` and
 //!    `WINMX.ini` (ogg-winmm).
 //! 10. **Settings file** `CSTORM.SET`.
@@ -124,7 +124,14 @@ mod embedded {
     /// No DLL was embedded in this build.
     #[cfg(not(winmx_embedded))]
     pub const WINMX: Option<&[u8]> = None;
+    /// The embedded fit-zoom helper (resources/CSFIT.DLL, cfg(csfit_embedded), design leg 14).
+    #[cfg(csfit_embedded)]
+    pub const CSFIT: Option<&[u8]> = Some(include_bytes!("../resources/CSFIT.DLL"));
+    /// No helper was embedded in this build.
+    #[cfg(not(csfit_embedded))]
+    pub const CSFIT: Option<&[u8]> = None;
 }
+use embedded::CSFIT as CSFIT_EMBEDDED;
 use embedded::WINMX as WINMX_EMBEDDED;
 
 /// Where the disc's files are.
@@ -153,8 +160,8 @@ pub struct Plan {
     pub source: Source,
     /// The install folder (checked by [`check_destination`]).
     pub dest: PathBuf,
-    /// Picture scale F, 1..=3.
-    pub scale: u8,
+    /// Smooth the enlarged picture rather than keep sharp pixels.
+    pub smooth: bool,
     /// Fill the screen (CSTORM.SET 0x24).
     pub fullscreen: bool,
     /// Extra screen real-estate (CSTORM.SET 0x18). Default on.
@@ -180,7 +187,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// A plan with the default choices (scale 1, full screen, extra terrain, intro, ripped
+    /// A plan with the default choices (sharp pixels, full screen, extra terrain, intro, ripped
     /// music at full volume, colour-cycling fix on, not on top).
     pub fn new(source: Source, dest: PathBuf) -> Plan {
         Plan::from_settings(source, &Settings { install_dir: dest, ..Settings::default() })
@@ -191,7 +198,7 @@ impl Plan {
         Plan {
             source,
             dest: settings.install_dir.clone(),
-            scale: settings.scale,
+            smooth: settings.smooth,
             fullscreen: settings.fullscreen,
             extra_terrain: settings.extra_terrain,
             hint_on_menu: settings.hint_on_menu,
@@ -212,7 +219,8 @@ impl Plan {
         Settings {
             install_dir: self.dest.clone(),
             edition: edition.to_string(),
-            scale: self.scale,
+            scale: 1,
+            smooth: self.smooth,
             fullscreen: self.fullscreen,
             extra_terrain: self.extra_terrain,
             hint_on_menu: self.hint_on_menu,
@@ -229,8 +237,8 @@ impl Plan {
 /// The choices that shape the game folder (steps 5 to 10), from a [`Plan`] or [`Settings`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameOptions {
-    /// Picture scale F, 1..=3.
-    pub scale: u8,
+    /// Smooth the enlarged picture (the cave table's flag).
+    pub smooth: bool,
     /// CSTORM.SET 0x24.
     pub fullscreen: bool,
     /// CSTORM.SET 0x18.
@@ -252,7 +260,7 @@ pub struct GameOptions {
 impl From<&Plan> for GameOptions {
     fn from(p: &Plan) -> Self {
         GameOptions {
-            scale: p.scale,
+            smooth: p.smooth,
             fullscreen: p.fullscreen,
             extra_terrain: p.extra_terrain,
             hint_on_menu: p.hint_on_menu,
@@ -268,7 +276,7 @@ impl From<&Plan> for GameOptions {
 impl From<&Settings> for GameOptions {
     fn from(s: &Settings) -> Self {
         GameOptions {
-            scale: s.scale,
+            smooth: s.smooth,
             fullscreen: s.fullscreen,
             extra_terrain: s.extra_terrain,
             hint_on_menu: s.hint_on_menu,
@@ -1007,6 +1015,8 @@ pub fn run(plan: &Plan, progress: &mut dyn FnMut(Progress)) -> Result<Outcome> {
         // P5 points the game at WINMX.dll, so the game would not start without it: check first.
         winmx_bytes()?;
     }
+    // The rebuilt executable imports CSFIT.DLL (design leg 14), so it is checked first too.
+    csfit_bytes()?;
     let made = crate::created::missing_ancestors(&plan.dest);
     fs::create_dir_all(&plan.dest).map_err(|e| Error::io(format!("creating {}", plan.dest.display()), e))?;
     let mut ctx = Ctx::new(&plan.dest, progress, plan.cancel.clone());
@@ -1085,6 +1095,7 @@ pub fn rebuild_game(settings: &Settings, progress: &mut dyn FnMut(Progress)) -> 
     if opts.music == Music::Tracks {
         winmx_bytes()?;
     }
+    csfit_bytes()?;
     let mut ctx = Ctx::new(&dest, progress, None);
     // Sierra's update layer is used as it is on every rebuild, so it must still be exactly what
     // the install kept (the disc layer is checked against its manifest at every install).
@@ -1717,8 +1728,9 @@ fn step_audio(ctx: &mut Ctx, e: &Edition) -> Result<StepReport> {
 }
 
 /// Step 8: CSTORM.exe rebuilt from the pristine copy: the edition's table (P1; P3 with the
-/// colour-cycling fix; P5 with ripped music), relocations neutralised, then the picture-scale
-/// cave for `opts.scale`.
+/// colour-cycling fix; P5 with ripped music), relocations neutralised, then the picture-fit
+/// cave and the import of `CSFIT.DLL` (sharp or smoothed by `opts.smooth`), and `CSFIT.DLL`
+/// itself written beside the game, on every rebuild (design leg 14, D5 and D6).
 fn step_exe(ctx: &mut Ctx, e: &Edition, opts: &GameOptions) -> Result<StepReport> {
     let mut r = ctx.begin(8)?;
     let src = ctx.effective("CSTORM.exe").ok_or_else(|| Error::Unsupported("CSTORM.exe is missing".into()))?;
@@ -1726,12 +1738,50 @@ fn step_exe(ctx: &mut Ctx, e: &Edition, opts: &GameOptions) -> Result<StepReport
     let o = *opts;
     let (mut bytes, notes) = patched_pe(&src, &e.exe_patches, &move |p: &Patch| exe_patch_selected(p, &o))?;
     let map = cave::EngineMap::from_table(&patch::load(table_text(&e.exe_patches)?)?)?;
-    cave::apply(&mut bytes, opts.scale, &map)?;
+    cave::apply(&mut bytes, opts.smooth, &map)?;
     r.notes.extend(notes);
-    r.notes.push(format!("picture scale {} (code cave section {})", opts.scale, cave::SECTION_NAME));
+    let look = if opts.smooth { "smoothed" } else { "sharp" };
+    r.notes.push(format!("picture: fit, {look} (code cave section {}, imports {})", cave::SECTION_NAME, cave::DLL_NAME));
+    // The executable imports the helper, so it is written with every rebuild of the executable.
+    let (dll, from) = csfit_bytes()?;
+    write_file(&ctx.game.join(cave::DLL_NAME), &dll)?;
+    r.notes.push(format!("{} {from}", cave::DLL_NAME));
     write_file(&ctx.game.join("CSTORM.exe"), &bytes)?;
     r.hashes_after.push(("CSTORM.exe".into(), editions::sha256_hex(&bytes)));
+    r.hashes_after.push((cave::DLL_NAME.into(), editions::sha256_hex(&dll)));
     Ok(ctx.finish(r))
+}
+
+/// CSFIT.DLL's bytes: embedded in the launcher when it was built with `resources/CSFIT.DLL`
+/// (tools/build-csfit.sh puts it there), else read from beside the launcher executable or from
+/// a `csfit\CSFIT.DLL` up to three folders above it (a development build run from
+/// `target\<triple>\release\`, finding `target\csfit\CSFIT.DLL`). Errors when none is there:
+/// the rebuilt game cannot start without it.
+pub fn csfit_bytes() -> Result<(Vec<u8>, &'static str)> {
+    if let Some(b) = CSFIT_EMBEDDED {
+        return Ok((b.to_vec(), "built into Revival"));
+    }
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let mut candidates = Vec::new();
+    if let Some(d) = &exe_dir {
+        candidates.push(d.join(cave::DLL_NAME));
+        for up in d.ancestors().skip(1).take(3) {
+            candidates.push(up.join("csfit").join(cave::DLL_NAME));
+        }
+    }
+    for p in candidates {
+        if p.is_file() {
+            let b = read_file(&p)?;
+            if !b.starts_with(b"MZ") {
+                return Err(Error::Format(format!("{} is not a Windows DLL", p.display())));
+            }
+            return Ok((b, "read from a file next to Revival (this build does not have it built in)"));
+        }
+    }
+    Err(Error::Unsupported(format!(
+        "the game needs {}, which this build of Revival does not include; use a complete release",
+        cave::DLL_NAME
+    )))
 }
 
 /// WINMX.DLL's bytes: embedded in the launcher when it was built with `resources/WINMX.DLL`,
@@ -2014,9 +2064,11 @@ fn wide(s: &str) -> Vec<u16> {
 /// Run the game: `<install_dir>\game\CSTORM.exe` with the game folder as its working folder,
 /// and wait for it to exit. Every 2 seconds while it runs, the client size of its window
 /// (class `CYBRID_GAMEWIND`, owned by this process) is read, and the first non-zero size is
-/// returned. The desktop's display mode is never touched. Blocks: call from a worker thread.
+/// returned. `on_started` is called once, as soon as the game's process exists (never when it
+/// could not be started), so the caller can step out of the way while it runs. The desktop's
+/// display mode is never touched. Blocks: call from a worker thread.
 #[cfg(windows)]
-pub fn launch(settings: &Settings) -> Result<RunOutcome> {
+pub fn launch(settings: &Settings, on_started: impl FnOnce()) -> Result<RunOutcome> {
     use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::System::Threading::{
         CreateProcessW, GetExitCodeProcess, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW, WaitForSingleObject,
@@ -2049,6 +2101,7 @@ pub fn launch(settings: &Settings) -> Result<RunOutcome> {
         )
     }
     .map_err(|e| Error::io(format!("starting {}", exe.display()), e.into()))?;
+    on_started();
     let started = std::time::Instant::now();
     let mut client_size = None;
     loop {
@@ -2101,7 +2154,7 @@ fn game_client_size(pid: u32) -> Option<(i32, i32)> {
 
 /// Running the game needs Windows.
 #[cfg(not(windows))]
-pub fn launch(_settings: &Settings) -> Result<RunOutcome> {
+pub fn launch(_settings: &Settings, _on_started: impl FnOnce()) -> Result<RunOutcome> {
     Err(Error::Unsupported("the game runs only on Windows".into()))
 }
 

@@ -16,7 +16,7 @@
 #      Revival downloads CSTORM11.EXE, no new process appears while it applies the update (so
 #      Sierra's cspat11.exe never runs), pristine\update-1.10\manifest.sha256 lists 26 files whose
 #      hashes equal src/update.rs, no SIGSINST.EXE exists anywhere, launcher.toml says 1.10a-en,
-#      and game\CSTORM.exe is the pinned 1.10 build (scale 1, music on).
+#      and game\CSTORM.exe is the pinned 1.10 build (sharp, music on).
 #   2. A downloaded file with one flipped byte is refused and downloaded again.
 #   3. "I already have the file": the download is deleted and the player's copy is picked in the
 #      file dialog; the install log says the player's file was used.
@@ -34,6 +34,7 @@
 # the GOG build; the Special menu at the Herc Base; the GOG build with music off starting with
 # _inmm.dll deleted; and GOG's own unpatched game shrinking Wine's desktop to 800 x 600 while
 # Revival's GOG build leaves it at 1920 x 1080.
+# Save and load on the 1.10 and GOG builds are automated since 2026-11-27 by tools/save-test.sh.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
 set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -92,10 +93,11 @@ install() {
   pause 2
 }
 
-# The pinned builds (tests/install_pure.rs; recorded 2026-11-20 with leg 11).
-EXE_110_F1="d0448546d2c88e69d841c8d85d9c97c71ffcb4cf522c5e129f27e9814755d37f"
-EXE_100_F1="0c63208157fd7315f2d9eb476e509492fdfad46bb3e34af0a2549c24b19bdc97"
-EXE_GOG_F1="45cf01dbf00951c06a9ba93853e4987dc9c4c6ab0be9edc71d3d573104ccf384"
+# The pinned builds, sharp with the default options (1.00: tests/install_pure.rs; all three recorded
+# 2026-11-25 from lane installs with leg 14, the fit zoom).
+EXE_110_F1="c6dbdd004e71774517431c678993b9dcaf80d21ab5be23ce0755064967a0fb22"
+EXE_100_F1="89f58221188c1fc06492c91a55166cfe27ff802497d7ee9518c92ed945b1282f"
+EXE_GOG_F1="9ef41fe3fdd2300e687770f71f5fe1d1ca9a4607a60d6929440541d9a6d8b860"
 UPDATE_SHA="31535714508f04002fe8f8d0268fb6f17483f2aa723ade34a8caff9b48ad2c30"
 
 echo "== 0. set-up"

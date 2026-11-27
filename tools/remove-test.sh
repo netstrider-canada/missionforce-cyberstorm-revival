@@ -37,13 +37,15 @@ C="$WINEPREFIX/drive_c"; U="$C/users/$USER"
 WELCOME="MissionForce: CyberStorm Revival( [0-9]+\\.[0-9]+\\.[0-9]+)?"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fail=0
+# pause N: wait N seconds (bash's sleep can return at once on some Linux hosts).
+pause() { python3 -c "import time; time.sleep($1)"; }
 ok()  { echo "   ok   $1"; }
 bad() { echo "   FAIL $1"; fail=1; }
 
 # Wait up to $1 seconds for the command in $2.. to succeed.
 wait_for() {
   local secs=$1; shift
-  for _ in $(seq "$secs"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
+  for _ in $(seq "$secs"); do "$@" >/dev/null 2>&1 && return 0; pause 1; done
   return 1
 }
 # Focus the window titled exactly $1 (waiting up to 60 s for it), then press keys $2...
@@ -51,9 +53,9 @@ keys() {
   local title=$1; shift
   wait_for 60 xdotool search --name "^$title\$" || { echo "no window titled $title"; return 1; }
   xdotool search --name "^$title\$" | tail -1 | xargs -I{} xdotool windowactivate --sync {} 2>/dev/null || true
-  sleep 0.5
+  pause 0.5
   xdotool key --delay 200 "$@"
-  sleep 1
+  pause 1
 }
 # A snapshot: every path on C: (not Windows itself or Temp), then HKCU without Wine's bookkeeping.
 snap() {
@@ -68,7 +70,7 @@ echo "== 1. snapshot before"
 [ ! -e "$U/AppData/Local/CyberStormRevival" ] || { echo "Revival's folder AppData\\Local\\CyberStormRevival is already in the prefix; run Remove or move it aside first"; exit 2; }
 [ ! -e "$C/Games" ] || { echo "C:\\Games already exists in the prefix; remove it first"; exit 2; }
 mkdir -p "$SHOTS"
-wineserver -k 2>/dev/null || true; sleep 1
+wineserver -k 2>/dev/null || true; pause 1
 snap before
 
 echo "== 2. install into C:\\Games\\CyberStorm and accept the shortcut"
@@ -81,12 +83,12 @@ else
 fi
 keys "$WELCOME" alt+i
 keys "Install CyberStorm" Return        # the CD, the only source: Next
-sleep 1; xdotool key ctrl+a
+pause 1; xdotool key ctrl+a
 xdotool type --delay 40 'C:\Games\CyberStorm'
-sleep 1; xdotool key Return             # Next
-sleep 1.5; xdotool key Up; sleep 0.5; xdotool key alt+i   # No, Install
+pause 1; xdotool key Return             # Next
+pause 1.5; xdotool key Up; pause 0.5; xdotool key alt+i   # No, Install
 wait_for 180 test -f "$C/Games/CyberStorm/launcher.toml" && ok "installed" || bad "the install did not finish"
-sleep 3; keys "Install CyberStorm" Return   # Finish, with the shortcut box ticked
+pause 3; keys "Install CyberStorm" Return   # Finish, with the shortcut box ticked
 wait_for 20 test -f "$U/Desktop/MissionForce CyberStorm Revival.lnk" && ok "desktop shortcut made" || bad "no desktop shortcut"
 grep -q -i 'Games' "$U/AppData/Local/CyberStormRevival/created.toml" && ok "C:\\Games recorded as made by Revival" || bad "C:\\Games not recorded"
 
@@ -98,11 +100,11 @@ cp "$g" "$work/CSTORM.exe.real"; cp "$work/exit3.exe" "$g"
 # Put the real CSTORM.exe back even if a step below fails, before $work is deleted.
 trap '[ -f "$work/CSTORM.exe.real" ] && cp "$work/CSTORM.exe.real" "$g"; rm -rf "$work"' EXIT
 keys "$WELCOME" alt+p
-sleep 5
+pause 5
 keys "$WELCOME" alt+r
 keys "Report a problem" alt+c
 wait_for 30 compgen -G "$U/Desktop/report-*.zip" && ok "report zip on the Desktop" || bad "no report zip"
-xdotool key Escape; sleep 1
+xdotool key Escape; pause 1
 cp "$work/CSTORM.exe.real" "$g"; trap 'rm -rf "$work"' EXIT
 
 echo "== 4. a saved game and a player's own file"
@@ -117,13 +119,13 @@ if [ -n "${INSTALL_EXE:-}" ]; then
   wineserver -w 2>/dev/null || true
   bash "$CRATE/tools/wine-lane.sh" start </dev/null >/dev/null 2>&1
   wait_for 60 xdotool search --name "^$WELCOME\$" && ok "the current build started over the earlier install" || bad "the current build did not start"
-  sleep 3
+  pause 3
 fi
 keys "$WELCOME" alt+u
 wait_for 20 xdotool search --name "^Uninstall CyberStorm\$" || bad "no Remove dialog"
 import -window root "$SHOTS/remove-dialog.png"
 keys "Uninstall CyberStorm" alt+u
-sleep 3; import -window root "$SHOTS/remove-done.png"
+pause 3; import -window root "$SHOTS/remove-done.png"
 xdotool key Return
 wait_for 30 bash -c '! pgrep -f -i "^([a-z]:\\\\.*)?CyberStormRevival\\.exe" >/dev/null' && ok "Revival quit after Remove" || bad "Revival still running"
 wineserver -w 2>/dev/null || true

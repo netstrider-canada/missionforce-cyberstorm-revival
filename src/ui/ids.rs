@@ -117,8 +117,6 @@ pub const IDC_INSTALL_CANCEL: u16 = 1139;
 // --- Settings ----------------------------------------------------------------------------
 /// "Your screen: W x H".
 pub const IDC_SET_SCREEN: u16 = 1030;
-/// Zoom (picture scale) drop-down.
-pub const IDC_SET_SCALE: u16 = 1031;
 /// Full screen radio button (first of the pair).
 pub const IDC_SET_FULLSCREEN: u16 = 1032;
 /// Window radio button (second of the pair).
@@ -149,6 +147,8 @@ pub const IDC_SET_VERSION: u16 = 1044;
 pub const IDC_SET_UPDATES: u16 = 1045;
 /// The line under it saying what the check sends.
 pub const IDC_SET_UPDATES_NOTE: u16 = 1046;
+/// "Apply a smooth filter" check box (design leg 14, D6).
+pub const IDC_SET_SMOOTH: u16 = 1047;
 
 // --- Play --------------------------------------------------------------------------------
 /// "Running... 1:23", then the exit result.

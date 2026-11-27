@@ -92,7 +92,7 @@ BEGIN
 END
 
 /* ---- 3. Settings -------------------------------------------------------------------- */
-IDD_SETTINGS DIALOGEX 0, 0, 300, 300
+IDD_SETTINGS DIALOGEX 0, 0, 300, 305
 STYLE CS_DLG_STYLE
 EXSTYLE WS_EX_APPWINDOW
 CAPTION "Game settings"
@@ -100,28 +100,29 @@ FONT 9, "Segoe UI", 400, 0, 1
 BEGIN
     LTEXT           "Your screen:", IDC_SET_SCREEN, 10, 10, 280, 8, SS_NOPREFIX
     LTEXT           "", IDC_SET_VERSION, 10, 21, 280, 16, SS_NOPREFIX
-    LTEXT           "&Zoom:", -1, 10, 44, 60, 8
-    COMBOBOX        IDC_SET_SCALE, 72, 42, 218, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Zooming in makes everything (map, units, text, etc) appear bigger on your screen (makes it easier to see at high resolutions) at the cost of less battlefield space (bigger tiles = less tiles shown).", -1, 72, 58, 218, 34
-    AUTORADIOBUTTON "&Full screen", IDC_SET_FULLSCREEN, 10, 96, 90, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "In a &window (less tested)", IDC_SET_WINDOW, 110, 96, 180, 10
-    AUTOCHECKBOX    "&Bigger battlefield: see much more of the map on modern monitors and resolutions", IDC_SET_EXTRA_TERRAIN, 10, 112, 280, 18, BS_MULTILINE | BS_TOP | WS_GROUP | WS_TABSTOP
-    LTEXT           "Off: the original 1996 view.", -1, 22, 131, 268, 8
-    AUTOCHECKBOX    "Show &hints in the menu bar", IDC_SET_HINT_ON_MENU, 10, 144, 280, 10, WS_TABSTOP
-    LTEXT           "Off: hints show under the map.", -1, 22, 155, 268, 8
-    AUTOCHECKBOX    "Play the &opening movie", IDC_SET_PLAY_INTRO, 10, 168, 280, 10, WS_TABSTOP
-    AUTOCHECKBOX    "&Animate water and lights", IDC_SET_COLOUR_FIX, 10, 182, 280, 10, WS_TABSTOP
-    LTEXT           "&Music:", -1, 10, 202, 60, 8
-    COMBOBOX        IDC_SET_MUSIC, 72, 200, 80, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "&Volume:", -1, 10, 220, 60, 8
-    EDITTEXT        IDC_SET_VOLUME, 72, 218, 40, 14, ES_NUMBER
-    LTEXT           "0 to 100", -1, 117, 220, 60, 8
-    AUTOCHECKBOX    "Check for &new versions of Revival when it starts", IDC_SET_UPDATES, 10, 238, 280, 10, WS_TABSTOP
-    LTEXT           "", IDC_SET_UPDATES_NOTE, 22, 249, 268, 16, SS_NOPREFIX
-    LTEXT           "", IDC_SET_STATUS, 10, 268, 280, 10, SS_NOPREFIX
-    PUSHBUTTON      "Use &recommended settings", IDC_SET_RECOMMENDED, 10, 280, 110, 14
-    DEFPUSHBUTTON   "&Save", IDC_SET_SAVE, 165, 280, 60, 14
-    PUSHBUTTON      "Cancel", IDC_SET_CANCEL, 230, 280, 60, 14
+    LTEXT           "The picture is made as large as your screen or window allows.", -1, 10, 44, 280, 8
+    AUTORADIOBUTTON "&Full screen", IDC_SET_FULLSCREEN, 10, 58, 90, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "&Window mode (fully adjustable)", IDC_SET_WINDOW, 110, 58, 180, 10
+    AUTOCHECKBOX    "A&pply a smooth filter", IDC_SET_SMOOTH, 10, 72, 280, 10, WS_GROUP | WS_TABSTOP
+    LTEXT           "Off: how 1996 game drew them, jagged", -1, 22, 83, 268, 8
+    LTEXT           "On: smoothing filter applied, less jagged, but some sharp details lost", -1, 22, 94, 268, 16
+    AUTOCHECKBOX    "&Bigger battlefield: see much more of the map on modern monitors and resolutions", IDC_SET_EXTRA_TERRAIN, 10, 117, 280, 18, BS_MULTILINE | BS_TOP | WS_TABSTOP
+    LTEXT           "Off: the original 1996 view.", -1, 22, 136, 268, 8
+    AUTOCHECKBOX    "Show &hints in the menu bar", IDC_SET_HINT_ON_MENU, 10, 149, 280, 10, WS_TABSTOP
+    LTEXT           "Off: hints show under the map.", -1, 22, 160, 268, 8
+    AUTOCHECKBOX    "Play the &opening movie", IDC_SET_PLAY_INTRO, 10, 173, 280, 10, WS_TABSTOP
+    AUTOCHECKBOX    "&Animate water and lights", IDC_SET_COLOUR_FIX, 10, 187, 280, 10, WS_TABSTOP
+    LTEXT           "&Music:", -1, 10, 207, 60, 8
+    COMBOBOX        IDC_SET_MUSIC, 72, 205, 80, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "&Volume:", -1, 10, 225, 60, 8
+    EDITTEXT        IDC_SET_VOLUME, 72, 223, 40, 14, ES_NUMBER
+    LTEXT           "0 to 100", -1, 117, 225, 60, 8
+    AUTOCHECKBOX    "Check for &new versions of Revival when it starts", IDC_SET_UPDATES, 10, 243, 280, 10, WS_TABSTOP
+    LTEXT           "", IDC_SET_UPDATES_NOTE, 22, 254, 268, 16, SS_NOPREFIX
+    LTEXT           "", IDC_SET_STATUS, 10, 273, 280, 10, SS_NOPREFIX
+    PUSHBUTTON      "Use &recommended settings", IDC_SET_RECOMMENDED, 10, 285, 110, 14
+    DEFPUSHBUTTON   "&Save", IDC_SET_SAVE, 165, 285, 60, 14
+    PUSHBUTTON      "Cancel", IDC_SET_CANCEL, 230, 285, 60, 14
 END
 
 /* ---- 4. Play ------------------------------------------------------------------------ */

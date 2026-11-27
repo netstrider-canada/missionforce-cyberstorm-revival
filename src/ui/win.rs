@@ -25,7 +25,7 @@ use windows::Win32::UI::Controls::RichEdit::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, DM_SETDEFID, DialogBoxParamW,
+    CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_SETCURSEL, DM_SETDEFID, DialogBoxParamW,
     EndDialog, GWLP_USERDATA, IsChild, GetDlgItem, GetDlgItemTextW, GetSystemMetrics, GetWindowLongPtrW,
     GetWindowTextLengthW, ICON_BIG, ICON_SMALL, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadImageW,
     MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
@@ -254,6 +254,20 @@ pub fn visible(h: HWND, id: u16, on: bool) {
     let _ = unsafe { ShowWindow(item(h, id), if on { SW_SHOW } else { SW_HIDE }) };
 }
 
+/// Hide dialog `h` itself (no taskbar button while hidden), or show it again where it was and
+/// bring it to the front.
+pub fn show_dialog(h: HWND, on: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    // SAFETY: ShowWindow and SetForegroundWindow on our own live dialog; ShowWindow keeps the
+    // window's position, and a refused foreground request only leaves it behind other windows.
+    unsafe {
+        let _ = ShowWindow(h, if on { SW_SHOW } else { SW_HIDE });
+        if on {
+            let _ = SetForegroundWindow(h);
+        }
+    }
+}
+
 /// Give control `id` a Tab stop, or take it away (Welcome's notice line has one only while it
 /// carries a link, design leg 12, section 8).
 pub fn set_tabstop(h: HWND, id: u16, on: bool) {
@@ -438,12 +452,6 @@ pub fn set_check(h: HWND, id: u16, on: bool) {
 pub fn is_checked(h: HWND, id: u16) -> bool {
     // SAFETY: plain button-state query on our dialog.
     unsafe { IsDlgButtonChecked(h, i32::from(id)) == BST_CHECKED.0 }
-}
-
-/// Empty combo box `id`.
-pub fn combo_clear(h: HWND, id: u16) {
-    // SAFETY: CB_RESETCONTENT takes no parameters.
-    unsafe { SendDlgItemMessageW(h, i32::from(id), CB_RESETCONTENT, WPARAM(0), LPARAM(0)) };
 }
 
 /// Append `label` to combo box `id`.

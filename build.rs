@@ -150,6 +150,7 @@ fn main() {
 
     resources(&root, &out, with_music);
     winmx(&root);
+    csfit(&root);
 }
 
 /// The launcher's own music (design leg 9, section 6). `CYBERSTORM_LAUNCHER_MUSIC` unset or
@@ -320,6 +321,19 @@ fn winmx(root: &Path) {
     }
 }
 
+/// The fit-zoom helper DLL (CSFIT.DLL, built by tools/build-csfit.sh, which copies it to
+/// `resources/`; design leg 14, D3) is embedded in the launcher when the file is present at build
+/// time, exactly as WINMX.DLL is: `install.rs` includes it under `cfg(csfit_embedded)`. A build
+/// without it reads `target/csfit/CSFIT.DLL` or the DLL beside the launcher at run time.
+fn csfit(root: &Path) {
+    println!("cargo:rustc-check-cfg=cfg(csfit_embedded)");
+    let dll = root.join("resources/CSFIT.DLL");
+    println!("cargo:rerun-if-changed={}", dll.display());
+    if dll.is_file() {
+        println!("cargo:rustc-cfg=csfit_embedded");
+    }
+}
+
 /// Dialog templates, icon and manifest, compiled with windres into a COFF object linked into
 /// the executable. windres runs inside `resources/` so the .rc's relative includes resolve.
 /// With `music`, windres gets `-DREVIVAL_MUSIC=1`, which draws Welcome's Music row (design leg 9,
@@ -329,6 +343,17 @@ fn resources(root: &Path, out: &Path, music: bool) {
     for f in ["app.rc", "app.manifest", "dialogs.rc", "ids.h", "app.ico", "banner.bmp"] {
         println!("cargo:rerun-if-changed={}", dir.join(f).display());
     }
+    // The manifest is embedded as it is (windres does not preprocess it), so its assembly version
+    // is written by hand: it must say this crate's version, or a release would carry the old one
+    // (0.2.0 nearly shipped with the manifest still at 0.1.0.0).
+    let want = format!(
+        "name=\"netstrider.CyberStormRevival\" version=\"{}.{}.{}.0\"",
+        env::var("CARGO_PKG_VERSION_MAJOR").unwrap(),
+        env::var("CARGO_PKG_VERSION_MINOR").unwrap(),
+        env::var("CARGO_PKG_VERSION_PATCH").unwrap()
+    );
+    let manifest = std::fs::read_to_string(dir.join("app.manifest")).expect("resources/app.manifest");
+    assert!(manifest.contains(&want), "resources/app.manifest's assemblyIdentity must read {want} (Cargo.toml's version)");
     let windres = env::var("WINDRES").unwrap_or_else(|_| "x86_64-w64-mingw32-windres".into());
     let res = out.join("app.res.o");
     let status = Command::new(&windres)

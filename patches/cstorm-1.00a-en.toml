@@ -48,40 +48,34 @@ new = "57 49 4e 4d 58 2e 64 6c 6c 00"
 effect = "The game loads WINMX.dll (our ogg-winmm build) for CD audio instead of the system WINMM.dll."
 optional = true
 
-# P4: picture scale and the multiple-of-4 width rule, as a code cave. This patch is assembled by
-# the patcher from the scale factor F (1, 2 or 3), not stored as fixed bytes, so it is described
-# here and implemented in src/cave.rs; the normative byte-level design is
-# docs/investigation/leg5-scale-redesign.md (section 3, and section 5 for cave H), with cave B
-# rewritten and caves V1/V2 added by docs/investigation/leg11-menu-zoom.md. It subsumes
-# leg 2's P2 (which only rounded the width). The game's own stretch modes are unreachable (the
-# draw mode 0050ae94 is never written), so the cave does the scaling itself:
+# P4: the picture fit (design leg 14, docs/investigation/leg14-fit-zoom.md, "Design"), as a code
+# cave and an added import of Revival's helper DLL, CSFIT.DLL, written beside the game. It is
+# assembled by the patcher (src/cave.rs), not stored as fixed bytes, so it is described here. It
+# supersedes legs 5 and 11 for caves A, B, C, E1, E2, V1 and V2 and subsumes leg 2's P2. The
+# game's own stretch modes are unreachable (the draw mode 0050ae94 is never written), so the DLL
+# does the scaling: the picture is drawn as large as the client allows, shape kept, centred:
 #   Site A  0047267e, 43 bytes (sizing function, full-client branch) -> CALL caveA; JMP 004726a9:
-#           buffer = ([0050ae7c] / F) & ~3 by ([0050ae80] - hint) / F.
+#           the hint and full-client flag as the game did, then the buffer from fit_size (as
+#           wide or tall as the client at the menus' factor; the game clamps the rows 480..1200).
 #   Site B  004728ef, 8 bytes (placement's tail, XOR EBP,EBP; MOV [0049e05c],EBP) -> CALL caveB:
-#           re-does the two instructions; if F > 1 and buffer * F fits the client, draw
-#           rectangle = buffer * F and the scaled flag 0050c204 = 1: at (0, 0) for the battle
-#           (the buffer is the whole client), centred by the game's own rule for every 640 x 480
-#           screen (menus, base, briefings; leg 11). Otherwise 1:1 stands (window mode). Both
-#           callers of placement (sizing and WM_SIZE) pass here, so a minimise and restore keeps
-#           the scale.
-#   Site C  0047afde, 6 bytes (CALL [0050cddc], the one blit of every frame) -> CALL caveC: flag
-#           down, tail-jump to the original copy blitter; flag up, call the game's dormant
-#           StretchBlt stand-in 0047a9f0 with the destination scaled by F about the draw origin.
+#           re-does the two instructions, then jumps to fit_place, which writes the fitted draw
+#           rectangle and the scaled flag 0050c204. Both callers of placement (sizing and
+#           WM_SIZE) pass here, so a resized window re-fits the picture.
+#   Site C  0047afde, 6 bytes (CALL [0050cddc], the one blit of every frame) -> CALL [fit_blit]:
+#           unscaled, the original copy blitter; scaled, the DLL renders the dirty rectangle.
 #   Sites E1 00471b61 / E2 00471b72, 10 bytes each (right-click menu y / x) -> CALL caveE1/E2:
-#           cursor buffer coordinate * eff + window origin, so the menu opens at the cursor.
+#           cursor buffer coordinate through fit_scale_y / fit_scale_x, plus the window origin.
 #   Sites H1 00470bad / H2 00470c0f, 7 bytes each (hint text x) -> CALL caveH:
 #           x = DRAW_X + DRAW_W / 2, for the centred hint line (with P7a).
-# eff = ([0050c204] != 0) ? F : 1. The cave lives in a new section ".lnch" (read + execute,
 #   Sites V1 0046f85a / V2 0046f67a, 7 bytes each (the movie window's MoveWindow, on opening and
-#           on WM_SIZE while a movie plays) -> CALL caveV1/V2: the frame is 640 * eff x 480 * eff,
-#           and V1 has MCI draw the movie eff times its own size (leg 11).
-# never written at run time); F is a byte at offset 0x300 that the launcher sets when it
-# rebuilds the executable. The cave is applied at every F, including 1. The mouse mapping
-# (004741b3) is fixed by P8 below so a click is exact on a centred picture (leg 11). The old
-# leg-4 site at 004726fb is no longer patched.
-# Limits the launcher enforces: F is offered only when (H - hint) / F >= 480 and W / F >= 640
-# (the engine raises a smaller buffer back to 640x480, which scaled by F would overflow the
-# screen); so F = 2 needs at least 960 rows, F = 3 at least 1440.
+#           on WM_SIZE while a movie plays) -> CALL [fit_movie]; NOP: the frame is the draw
+#           rectangle and MCI fills it.
+# The caves live in a new section ".lnch" (read + execute, never written at run time), with at
+# offset 0x100 a read-only table for the DLL (magic CSF1, the smoothed-look flag, and the
+# addresses of the game variables in [engine] below). A second new section ".lnci" (read +
+# write data) holds a rebuilt import directory adding CSFIT.DLL and its six functions. The cave
+# is applied on every rebuild. The mouse mapping (004741b3) is fixed by P8 below so a click is
+# exact at any ratio and origin (leg 11). The old leg-4 site at 004726fb is no longer patched.
 # Relocations: the base-relocation table has entries inside the replaced ranges (the original
 # instructions carried absolute addresses). The executable has no dynamic-base flag and always
 # loads at 0x400000, so they are never applied; the patcher still neutralises every relocation
@@ -148,8 +142,10 @@ original = "8b 0d d8 c1 50 00 0f af d1 89 d0 c1 fa 1f f7 3d fc c1 50 00 8b 15 f4
 new = "8b 0d d8 c1 50 00 2b 15 f4 c1 50 00 0f af d1 89 d0 c1 fa 1f f7 3d fc c1 50 00 89 c1 2b 3d f8 c1 50 00 8b 15 dc c1 50 00 0f af d7 89 d0 c1 fa 1f f7 3d 00 c2 50 00 90 90 eb 13"
 effect = "Clicks land where they point on a centred, zoomed picture: the mouse mapping takes the draw origin off before dividing (design leg 11, 4.2)."
 
-# Picture scale (P4, src/cave.rs): where this edition keeps the numbers and functions the caves
-# use, and the nine sites they are reached from (legs 5 and 11). The site originals were read from the
+# Picture fit (P4, src/cave.rs): where this edition keeps the numbers and functions the caves
+# and CSFIT.DLL use, and the nine sites they are reached from (legs 5, 11 and 14; stretch_fn,
+# imp_get_client_rect and imp_wsprintf are no longer used since leg 14 and stay so the three
+# tables and their checks are unchanged). The site originals were read from the
 # disc executable by a script, not typed; src/cave.rs checks they name the addresses below.
 [engine]
 win_x = 0x0050ae74

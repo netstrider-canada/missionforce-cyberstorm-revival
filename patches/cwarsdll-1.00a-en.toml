@@ -26,6 +26,31 @@
 # three spots skipping six instructions); ours is derived from the code and verified by the
 # dynamic save/load test, not copied.
 
+# D2: the crash when Save or Open is pressed (public issue #1; design leg 15). Read first-hand
+# from the three DLLs on 2026-11-27: 10016e81 here (10016ec1 in 1.10 and GOG, the same 0x125
+# bytes) is MFC's common-dialog hook procedure. For a registered message (Save or Open pressed,
+# share violation, list selection, colour OK) it looks up MFC's object for the dialog window and,
+# when there is none and the window is a child, for its parent once; then it calls through the
+# object with no null test. On modern Windows MFC never maps the dialog (the premise of D1), so
+# the object is 0 and 10016f2a (10016f6a in 1.10, the address in the report) reads address 0.
+# The fix turns the lookup into a walk up the parent chain and returns 0 (the hook's "not
+# handled"; for "file name OK" a 0 accepts the name) when it reaches a top-level window with no
+# object. No absolute operand moves, so the relocation table stays valid.
+#
+# D2a, original (10016ef9, 2 bytes):
+#   74 0f                  JZ  10016f0a                 ; not a child: go on with a null object
+# New:
+#   74 5f                  JZ  10016f5a                 ; not a child: the existing XOR EAX,EAX; JMP out
+# D2b, original (10016f02..10016f09, 8 bytes):
+#   50                     PUSH EAX                     ; the parent window
+#   e8 c9 30 00 00         CALL 10019fd1                ; look up its object, once
+#   8b f0                  MOV ESI,EAX
+# New:
+#   8b e8                  MOV EBP,EAX                  ; the parent becomes the window
+#   eb d9                  JMP 10016edf                 ; and the lookup runs again on it
+#   90 90 90 90            NOP
+# EBP (the window handle) is not read again after the lookup on any path.
+
 [[patch]]
 id = "D1"
 va = 0x1001952b
@@ -33,3 +58,19 @@ original = "83 7d 0c 30 0f 85 1e 00 00 00 e9 00 00 00 00"
 new = "83 7d e4 00 74 30 83 7d 0c 30 75 1c 90 90 90"
 effect = "Common-dialog hook skips its virtual calls when MFC has no window object, instead of reading address 0 (save and load crash)."
 credit = "Crash site named by the RBXIT project (mj.Jernigan); fix derived from the decompiled code."
+
+[[patch]]
+id = "D2a"
+va = 0x10016ef9
+original = "74 0f"
+new = "74 5f"
+effect = "File dialog hook returns 'not handled' when no window up the chain has an MFC object, instead of reading address 0 (crash when Save or Open is pressed)."
+credit = "Fault found from the public crash report (issue #1) and the decompiled code."
+
+[[patch]]
+id = "D2b"
+va = 0x10016f02
+original = "50 e8 c9 30 00 00 8b f0"
+new = "8b e8 eb d9 90 90 90 90"
+effect = "File dialog hook looks up every parent window in turn for MFC's object, not only the first."
+credit = "Fault found from the public crash report (issue #1) and the decompiled code."

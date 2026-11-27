@@ -99,25 +99,32 @@ pub fn hex_bytes(s: &str) -> Result<Vec<u8>>;   // "74 4b" -> [0x74, 0x4b]
 ```
 The tables ship inside the binary with `include_str!` from `patches/`.
 
-## cave (`src/cave.rs`) — the picture-scale code cave (P4)
+## cave (`src/cave.rs`) — the picture-fit code cave (P4)
 
-Implements `docs/investigation/leg5-scale-redesign.md` (sections 3 and 5) and
-`leg11-menu-zoom.md` (cave B rewritten, caves V1 and V2) exactly: builds the machine code for
-caves A, B, C, E1, E2, H, V1 and V2 and V1's format string for a factor F in 1..=3
-(hand-assembled x86-32 bytes, each instruction commented with its mnemonic), appends it as
-section `.lnch` (read + execute, never written at run time) through `Pe::append_section` with
-the scale byte at offset 0x300, and redirects nine sites after checking every original byte
-first: site A (`CALL caveA; JMP 004726a9` + NOPs over 43 bytes at 0047267e) and eight
-`CALL cave` + NOP sites, B 004728ef (8), C 0047afde (6), E1 00471b61 (10), E2 00471b72 (10),
-H1 00470bad (7), H2 00470c0f (7), V1 0046f85a (7) and V2 0046f67a (7) (1.00 addresses; each
-edition's table names its own). Relocation entries inside all nine are neutralised. The fixed
-patches P6, P7 and P8 (the mouse mapping) live in the table and are applied before the cave.
+Implements `docs/investigation/leg14-fit-zoom.md` (section "Design", D4 and D5) exactly, with
+cave H from `leg5-scale-redesign.md` (section 5): builds the machine code for caves A, B, E1, E2
+and H (hand-assembled x86-32 bytes, each instruction commented with its mnemonic) and the
+read-only table at offset 0x100 (magic `CSF1`, the smoothed flag, the game-variable addresses the
+helper DLL uses), appends it as section `.lnch` (0x140 bytes, read + execute, never written at
+run time) through `Pe::append_section`, adds `CSFIT.DLL` and its six functions to the imports
+through `Pe::add_import` (section `.lnci`), and redirects nine sites after checking every
+original byte first: site A (`CALL caveA; JMP 004726a9` + NOPs over 43 bytes at 0047267e),
+`CALL cave` + NOP sites B 004728ef (8), E1 00471b61 (10), E2 00471b72 (10), H1 00470bad (7), H2
+00470c0f (7), and `CALL [slot]` sites C 0047afde (6, `fit_blit`), V1 0046f85a and V2 0046f67a
+(7 each, `fit_movie`) (1.00 addresses; each edition's table names its own). Relocation entries
+inside all nine are neutralised. The fixed patches P6, P7 and P8 (the mouse mapping) live in the
+table and are applied before the cave.
 
 ```rust
-pub fn apply(bytes: &mut Vec<u8>, factor: u8) -> Result<()>;
-pub fn assemble(factor: u8, cave_va: u32) -> (Vec<u8>, Layout); // pure; unit-tested for every displacement
-pub fn ranges() -> Vec<(u32, u32)>;                              // the nine patched ranges
+pub fn apply(bytes: &mut Vec<u8>, smooth: bool, map: &EngineMap) -> Result<()>;
+pub fn assemble(smooth: bool, cave_va: u32, e: &Engine, s: &Slots) -> (Vec<u8>, Layout); // pure
+pub fn table_bytes(smooth: bool, e: &Engine) -> [u8; 0x40];
+impl EngineMap { pub fn ranges(&self) -> Vec<(u32, u32)>; } // the nine patched ranges
 ```
+
+`Pe::add_import(bytes, dll, names) -> Result<Vec<u32>>` (`src/pe.rs`) returns each new import
+address slot; `Pe::import_slots` and `Pe::section_rva_after` give the same addresses before the
+sections exist.
 
 ## editions (`src/editions.rs`)
 

@@ -1,4 +1,5 @@
-//! Screen 3, Settings (IDD_SETTINGS): zoom (picture scale), full screen or window, the bigger
+//! Screen 3, Settings (IDD_SETTINGS): full screen or window, sharp or smoothed pixels (the
+//! picture is always made as large as the screen or window allows, design leg 14), the bigger
 //! battlefield (extra terrain), hint position, intro, music and the colour-cycling fix, in plain
 //! words; Use recommended settings puts the starting values back in the controls. Save writes `launcher.toml`, then
 //! rebuilds the game folder from the pristine copy (`install::rebuild_game`) on a worker
@@ -9,17 +10,12 @@ use super::win::{self, Screen, Target};
 use super::{App, WM_WORK_DONE, WM_WORK_PROGRESS};
 use crate::error::Result;
 use crate::install::{self, Progress};
-use crate::settings::{self, Music, Settings};
+use crate::settings::{Music, Settings};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 
 /// Music combo rows, in order. Where the tracks came from (the CD or GOG's files) is not the
 /// player's concern, so both read On.
 const MUSIC_ROWS: [(Music, &str); 2] = [(Music::Tracks, "On"), (Music::Off, "Off")];
-
-/// The zoom row for a picture scale factor.
-fn zoom_label(f: u8) -> String {
-    if f <= 1 { "1x (no change)".to_string() } else { format!("{f}x (everything is {f}x larger)") }
-}
 
 /// The read-only "Game version" line (the update is chosen only at install).
 fn version_line(edition: &str) -> String {
@@ -35,7 +31,6 @@ fn version_line(edition: &str) -> String {
 struct SettingsScreen {
     settings: Settings,
     screen: (u32, u32),
-    scales: Vec<u8>,
     busy: bool,
     saved: bool,
     /// The version check box as it was when Save was pressed.
@@ -43,33 +38,17 @@ struct SettingsScreen {
 }
 
 impl SettingsScreen {
-    /// Fill the zoom combo, selecting `select` (or the screen's default when it is not offered).
-    fn fill_scales(&self, h: HWND, select: u8) {
-        let (w, hgt) = self.screen;
-        win::combo_clear(h, IDC_SET_SCALE);
-        for &f in &self.scales {
-            win::combo_add(h, IDC_SET_SCALE, &zoom_label(f));
-        }
-        let i = self
-            .scales
-            .iter()
-            .position(|&f| f == select)
-            .or_else(|| self.scales.iter().position(|&f| f == settings::default_scale(w, hgt)))
-            .unwrap_or(0);
-        win::combo_select(h, IDC_SET_SCALE, i);
-    }
-
     /// Show `s` in the controls (everything but the screen and version lines).
     fn show_values(&self, h: HWND, s: &Settings) {
         win::set_check(h, IDC_SET_FULLSCREEN, s.fullscreen);
         win::set_check(h, IDC_SET_WINDOW, !s.fullscreen);
+        win::set_check(h, IDC_SET_SMOOTH, s.smooth);
         win::set_check(h, IDC_SET_EXTRA_TERRAIN, s.extra_terrain);
         win::set_check(h, IDC_SET_HINT_ON_MENU, s.hint_on_menu);
         win::set_check(h, IDC_SET_PLAY_INTRO, s.play_intro);
         win::set_check(h, IDC_SET_COLOUR_FIX, s.colour_cycling_fix);
         win::combo_select(h, IDC_SET_MUSIC, MUSIC_ROWS.iter().position(|r| r.0 == s.music).unwrap_or(0));
         win::set_text(h, IDC_SET_VOLUME, &s.music_volume.min(100).to_string());
-        self.fill_scales(h, s.scale);
     }
 
     /// Read the controls into the settings, then save and start the rebuild.
@@ -86,7 +65,7 @@ impl SettingsScreen {
             return;
         }
         let s = &mut self.settings;
-        s.scale = self.scales.get(win::combo_selected(h, IDC_SET_SCALE).unwrap_or(0)).copied().unwrap_or(1);
+        s.smooth = win::is_checked(h, IDC_SET_SMOOTH);
         s.fullscreen = win::is_checked(h, IDC_SET_FULLSCREEN);
         s.extra_terrain = win::is_checked(h, IDC_SET_EXTRA_TERRAIN);
         s.hint_on_menu = win::is_checked(h, IDC_SET_HINT_ON_MENU);
@@ -138,8 +117,7 @@ impl Screen for SettingsScreen {
     fn command(&mut self, h: HWND, id: u16, _code: u16) {
         match id {
             IDC_SET_RECOMMENDED if !self.busy => {
-                let (w, hgt) = self.screen;
-                self.show_values(h, &Settings::default_for_screen(w, hgt));
+                self.show_values(h, &Settings::recommended());
                 win::set_text(h, IDC_SET_STATUS, "Recommended settings shown. Press Save to keep them.");
             }
             IDC_SET_SAVE if !self.busy => self.save(h),
@@ -183,8 +161,7 @@ impl Screen for SettingsScreen {
 pub fn show(app: &App) -> bool {
     let Some(settings) = app.settings.clone() else { return false };
     let screen = super::screen_size();
-    let scales = settings::allowed_scales(screen.0, screen.1);
-    let s = SettingsScreen { settings, screen, scales, busy: false, saved: false, updates_wanted: None };
+    let s = SettingsScreen { settings, screen, busy: false, saved: false, updates_wanted: None };
     let done = win::show(IDD_SETTINGS, s).1;
     // Saved with Save even when the rebuild then failed: the box is not part of the game folder.
     if let Some(on) = done.updates_wanted {

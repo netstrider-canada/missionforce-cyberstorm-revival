@@ -1,43 +1,44 @@
-//! The picture-scale change (patch P4 in `patches/cstorm-1.00a-en.toml`): a small block of
-//! code added to the player's own copy of the game, in a new section, that lets the game
-//! render its picture into a buffer a whole fraction of the window (1/1, 1/2 or 1/3) and draws
-//! that buffer F times larger. With a scale of 2 on a 1080p screen the 1996 menus are twice as
-//! large; on a 4K screen the game's own 1200-row buffer limit no longer leaves black bars.
+//! The picture-fit change (patch P4 in `patches/cstorm-1.00a-en.toml`): a small block of code
+//! added to the player's own copy of the game, in a new section, that hands the game's sizing,
+//! placement and drawing to Revival's helper DLL, `CSFIT.DLL`, installed beside the game. The
+//! picture is then drawn as large as the screen or window allows with nothing cut off, black
+//! bars where the shapes differ, and in a window it follows the window as it is resized.
 //!
-//! The normative design is `docs/investigation/leg5-scale-redesign.md` (section 3 for caves
-//! A, C, E1, E2; section 5 for cave H) and `leg11-menu-zoom.md` (cave B as rewritten, caves V1
-//! and V2, patch P8); leg 2 (`leg2-engine.md`) documents the sizing function and the globals. The game's own stretch modes are unreachable (its draw-mode
-//! variable is never written), so the scaling is done here:
+//! The normative design is `docs/investigation/leg14-fit-zoom.md` (section "Design", D1 to D9);
+//! it supersedes legs 5 and 11 for caves A, B, C, E1, E2, V1 and V2. Cave H is leg 5's (section
+//! 5), patch P8 (the mouse mapping, exact for any ratio and origin) leg 11's; leg 2
+//! (`leg2-engine.md`) documents the sizing function and the globals. The game's own stretch
+//! modes are unreachable (its draw-mode variable is never written), so the scaling is done in
+//! the DLL:
 //!
-//! - cave A (sizing function, site A): the buffer is `client / F`, width a multiple of 4;
-//! - cave B (placement's tail, site B): when F > 1 and `buffer * F` fits the client, the draw
-//!   rectangle is `buffer * F` and the game's "scaled" flag is raised: at the top-left for the
-//!   battle (the buffer is the whole client), centred by the game's own rule for every 640 x 480
-//!   screen (menus, base, briefings); when it would not fit (window mode), 1:1 stands;
-//! - cave C (the one blit call, site C): with the flag up, the game's dormant StretchBlt
-//!   stand-in draws every rectangle F times larger about the draw origin; otherwise it
-//!   tail-jumps to the original copy blitter;
-//! - caves E1, E2 (right-click menu, sites E1/E2): the menu opens at the scaled cursor;
+//! - cave A (sizing function, site A): the hint line and the full-client flag as the game did,
+//!   then the battle buffer from `fit_size` (as wide or tall as the client at the menus'
+//!   factor, height 480..1200);
+//! - cave B (placement's tail, site B): the two replaced instructions, then a tail jump to
+//!   `fit_place`, which writes the fitted, centred draw rectangle and the game's "scaled" flag;
+//! - site C (the one blit call): calls `fit_blit` instead of the game's copy blitter; unscaled it
+//!   calls the game's blitter, scaled it renders the dirty part sharp or smoothed;
+//! - caves E1, E2 (right-click menu, sites E1/E2): the cursor's buffer coordinate through
+//!   `fit_scale_y` / `fit_scale_x`, then the window's position added as before;
 //! - cave H (the hint line, sites H1/H2): the hint x is the middle of the drawn picture;
-//! - caves V1, V2 (the movie window's two `MoveWindow` calls, sites V1/V2): the movie's frame is
-//!   F times larger, and on opening MCI is told to draw the movie F times its own size in it.
+//! - sites V1, V2 (the movie window's two `MoveWindow` calls): call `fit_movie`, which moves the
+//!   movie's frame to the draw rectangle and has MCI fill it.
 //!
-//! The mouse mapping is fixed in place by patch P8 in each edition's table (the draw origin is
-//! taken off before the division), so a click lands right on a centred picture too.
-//!
-//! The section is read + execute only; nothing in it is written at run time. The scale byte F
-//! sits at offset 0x300 and the launcher writes it when it rebuilds the executable. Caves that
-//! draw use `eff = ([0050c204] != 0) ? F : 1`, so a run-time switch to the game's window mode
-//! falls back to 1:1 by itself.
+//! The DLL's six functions are imported through a second added section, `.lnci`, built by
+//! [`Pe::add_import`]. The cave section `.lnch` is read + execute only; nothing in it is written
+//! at run time. At offset 0x100 it holds a read-only table (D4) the DLL reads: a magic, the
+//! smoothed-look flag, and the addresses of the game variables it uses. The launcher writes the
+//! table when it rebuilds the executable.
 //!
 //! Register discipline: the game is built with Watcom, whose functions keep EBX, ESI, EDI and
-//! EBP for the caller; every cave uses only EAX, ECX and EDX for scratch, except where it
-//! reproduces the replaced instructions (cave B's EBP, cave H's EBX), exactly as the original.
+//! EBP for the caller; the DLL keeps them too (the C calling convention). Every cave uses only
+//! EAX, ECX and EDX for scratch, except where it reproduces the replaced instructions (cave A's
+//! ESI and EBX, cave B's EBP, cave H's EBX), exactly as the original.
 
 #![forbid(unsafe_code)]
 
 use crate::error::{Error, Result};
-use crate::pe::{Pe, SECTION_CODE_EXEC_READ};
+use crate::pe::{Pe, IMPORT_SECTION_NAME, SECTION_CODE_EXEC_READ};
 
 /// Where one edition of the game keeps the numbers and functions the caves use (absolute
 /// addresses), and its nine sites. Read from the `[engine]` table and `[[site]]` entries of the
@@ -268,6 +269,7 @@ impl EngineMap {
         Ok(())
     }
 
+    /// Every site but A, in table order.
     fn call_sites_unplaced(&self) -> [&Site; 8] {
         [&self.b, &self.c, &self.e1, &self.e2, &self.h1, &self.h2, &self.v1, &self.v2]
     }
@@ -282,27 +284,53 @@ impl EngineMap {
     }
 }
 
-/// The MCI command cave V1 formats (the alias is the game's own, `alias mov`).
-pub const PUT_FORMAT: &[u8] = b"put mov destination at 0 0 %d %d\0";
-
-/// Name of the added section.
+/// Name of the added code section.
 pub const SECTION_NAME: &str = ".lnch";
-/// Offset of the scale byte within the section; the code is padded with int3 up to it.
-pub const FACTOR_OFF: usize = 0x300;
+/// Offset of the table within the section; the caves are padded with int3 up to it (D4).
+pub const TABLE_OFF: usize = 0x100;
+/// The section's length: the caves, the table (0x40 bytes) and nothing else (D4).
+pub const SECTION_LEN: usize = 0x140;
+/// The table's magic, `CSF1`.
+pub const TABLE_MAGIC: &[u8; 4] = b"CSF1";
+/// The table's flags bit for the smoothed look.
+pub const FLAG_SMOOTH: u32 = 1;
+/// The helper DLL the rebuilt executable imports.
+pub const DLL_NAME: &str = "CSFIT.DLL";
+/// The DLL's functions the caves and sites call, in import order (D5).
+pub const IMPORTS: [&str; 6] = ["fit_size", "fit_place", "fit_blit", "fit_scale_x", "fit_scale_y", "fit_movie"];
 
-/// The cave's layout: offsets of each cave and of the scale byte within the section.
+/// The absolute addresses of the six import slots in `.lnci`, one per [`IMPORTS`] name: a
+/// `call dword [slot]` reaches that DLL function once the loader has filled the slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slots {
+    pub fit_size: u32,
+    pub fit_place: u32,
+    pub fit_blit: u32,
+    pub fit_scale_x: u32,
+    pub fit_scale_y: u32,
+    pub fit_movie: u32,
+}
+
+impl Slots {
+    /// The slots from the addresses [`Pe::add_import`] returns for [`IMPORTS`], in that order.
+    pub fn from_vec(v: &[u32]) -> Result<Slots> {
+        match v {
+            &[fit_size, fit_place, fit_blit, fit_scale_x, fit_scale_y, fit_movie] => {
+                Ok(Slots { fit_size, fit_place, fit_blit, fit_scale_x, fit_scale_y, fit_movie })
+            }
+            _ => Err(Error::Verify(format!("expected {} import slots, got {}", IMPORTS.len(), v.len()))),
+        }
+    }
+}
+
+/// The section's layout: offsets of each cave and of the table within the section.
 pub struct Layout {
     pub cave_a: usize,
     pub cave_b: usize,
-    pub cave_c: usize,
     pub cave_e1: usize,
     pub cave_e2: usize,
     pub cave_h: usize,
-    pub cave_v1: usize,
-    pub cave_v2: usize,
-    /// The `put` command's format string (read-only data after the caves).
-    pub fmt: usize,
-    pub factor: usize,
+    pub table: usize,
 }
 
 /// A tiny x86-32 emitter with label fix-ups, enough for the caves.
@@ -311,21 +339,23 @@ struct Asm {
     base: u32,
     /// (position of the rel8 byte, target label id)
     rel8: Vec<(usize, usize)>,
-    /// (position of a 32-bit absolute operand, target label id): the label's absolute address.
-    abs32: Vec<(usize, usize)>,
     labels: Vec<Option<usize>>,
 }
 
 impl Asm {
+    /// An empty emitter for code placed at absolute address `base`.
     fn new(base: u32) -> Self {
-        Asm { code: Vec::new(), base, rel8: Vec::new(), abs32: Vec::new(), labels: Vec::new() }
+        Asm { code: Vec::new(), base, rel8: Vec::new(), labels: Vec::new() }
     }
+    /// The offset of the next byte.
     fn pos(&self) -> usize {
         self.code.len()
     }
+    /// The absolute address of the next byte.
     fn va(&self) -> u32 {
         self.base + self.code.len() as u32
     }
+    /// Raw bytes.
     fn emit(&mut self, b: &[u8]) {
         self.code.extend_from_slice(b);
     }
@@ -334,10 +364,12 @@ impl Asm {
         self.emit(op);
         self.emit(&addr.to_le_bytes());
     }
+    /// A new, unplaced label.
     fn label(&mut self) -> usize {
         self.labels.push(None);
         self.labels.len() - 1
     }
+    /// Place label `l` at the next byte.
     fn place(&mut self, l: usize) {
         self.labels[l] = Some(self.pos());
     }
@@ -346,17 +378,13 @@ impl Asm {
         self.emit(&[opcode, 0]);
         self.rel8.push((self.pos() - 1, l));
     }
-    /// `push imm32` of a label's absolute address (filled in by `finish`).
-    fn push_label(&mut self, l: usize) {
-        self.emit(&[0x68, 0, 0, 0, 0]);
-        self.abs32.push((self.pos() - 4, l));
-    }
     /// `call rel32` to an absolute address.
     fn call(&mut self, target: u32) {
         let next = self.va() + 5;
         self.emit(&[0xe8]);
         self.emit(&target.wrapping_sub(next).to_le_bytes());
     }
+    /// The code with every short jump resolved.
     fn finish(mut self) -> Vec<u8> {
         for (at, l) in &self.rel8 {
             let target = self.labels[*l].expect("label placed");
@@ -364,22 +392,48 @@ impl Asm {
             assert!((-128..=127).contains(&disp), "short jump out of range");
             self.code[*at] = disp as i8 as u8;
         }
-        for (at, l) in &self.abs32 {
-            let target = self.base + self.labels[*l].expect("label placed") as u32;
-            self.code[*at..*at + 4].copy_from_slice(&target.to_le_bytes());
-        }
         self.code
     }
 }
 
-/// Assemble the section's contents for `factor` (1..=3) placed at absolute `cave_va`, for the
-/// edition whose addresses `e` holds. Deterministic: the same inputs give the same bytes.
-pub fn assemble(factor: u8, cave_va: u32, e: &Engine) -> (Vec<u8>, Layout) {
-    assert!((1..=3).contains(&factor), "factor must be 1, 2 or 3");
-    let fva = cave_va + FACTOR_OFF as u32;
+/// The table at [`TABLE_OFF`] (D4): magic, flags (bit 0: smoothed), then the absolute addresses
+/// of client_w, client_h, hint_h, full_client, buf_w, buf_h, draw_x, draw_y, draw_w, draw_h,
+/// scaled, the blitter pointer and mciSendStringA's import slot, then a zero. 0x40 bytes.
+pub fn table_bytes(smooth: bool, e: &Engine) -> [u8; 0x40] {
+    let mut t = [0u8; 0x40];
+    t[..4].copy_from_slice(TABLE_MAGIC);
+    let flags = if smooth { FLAG_SMOOTH } else { 0 };
+    let words = [
+        flags,
+        e.client_w,
+        e.client_h,
+        e.hint_h,
+        e.full_client,
+        e.buf_w,
+        e.buf_h,
+        e.draw_x,
+        e.draw_y,
+        e.draw_w,
+        e.draw_h,
+        e.scaled,
+        e.blit_ptr,
+        e.imp_mci_send_string,
+        0,
+    ];
+    for (i, w) in words.iter().enumerate() {
+        t[4 + 4 * i..8 + 4 * i].copy_from_slice(&w.to_le_bytes());
+    }
+    t
+}
+
+/// Assemble the section's contents placed at absolute `cave_va`, for the edition whose
+/// addresses `e` holds, calling the DLL through the import slots `s`, with the table's smoothed
+/// flag `smooth`. Deterministic: the same inputs give the same bytes. Always [`SECTION_LEN`]
+/// bytes.
+pub fn assemble(smooth: bool, cave_va: u32, e: &Engine, s: &Slots) -> (Vec<u8>, Layout) {
     let mut a = Asm::new(cave_va);
 
-    // ---- cave A: ESI = (client_w / F) & ~3 ; EBX = (client_h - hint) / F ; hint and flag stored
+    // ---- cave A: the hint and full-client part as before, then the buffer from the DLL.
     let cave_a = a.pos();
     a.emit(&[0x31, 0xc0]); // xor eax,eax            (hint = 0)
     a.op_abs(&[0x83, 0x3d], e.hint_under_map); a.emit(&[0x00]); // cmp dword [HINT_UNDER_MAP],0
@@ -389,115 +443,30 @@ pub fn assemble(factor: u8, cave_va: u32, e: &Engine) -> (Vec<u8>, Layout) {
     a.place(no_hint);
     a.op_abs(&[0xa3], e.hint_h); // mov [HINT_H],eax
     a.op_abs(&[0xc7, 0x05], e.full_client); a.emit(&[1, 0, 0, 0]); // mov dword [FULL_CLIENT],1
-    a.emit(&[0x89, 0xc1]); // mov ecx,eax            (ecx = hint)
-    a.op_abs(&[0xa1], e.client_h); // mov eax,[CLIENT_H]
-    a.emit(&[0x29, 0xc8]); // sub eax,ecx
-    a.op_abs(&[0x0f, 0xb6, 0x0d], fva); // movzx ecx,byte [F]
-    a.emit(&[0x99]); // cdq
-    a.emit(&[0xf7, 0xf9]); // idiv ecx               (eax = (h - hint) / F)
-    a.emit(&[0x89, 0xc3]); // mov ebx,eax
-    a.op_abs(&[0xa1], e.client_w); // mov eax,[CLIENT_W]
-    a.emit(&[0x99]); // cdq
-    a.emit(&[0xf7, 0xf9]); // idiv ecx               (eax = w / F)
-    a.emit(&[0x83, 0xe0, 0xfc]); // and eax,-4
+    a.op_abs(&[0xff, 0x15], s.fit_size); // call dword [fit_size]  (EAX = BW, EDX = BH)
     a.emit(&[0x89, 0xc6]); // mov esi,eax
+    a.emit(&[0x89, 0xd3]); // mov ebx,edx
     a.emit(&[0xc3]); // ret
 
-    // ---- cave B (leg 11, 4.1): placement's two replaced instructions, then (F > 1, and
-    // BUF * F fits the client) the draw rectangle is BUF * F and the scaled flag goes up: at
-    // (0, 0) for the battle (the buffer is the whole client), centred by the game's own rule for
-    // a 640 x 480 screen. When it would not fit (window mode), the game's 1:1 placement stands.
+    // ---- cave B: placement's two replaced instructions, then the DLL places the picture.
     let cave_b = a.pos();
     a.emit(&[0x31, 0xed]); // xor ebp,ebp            (replaced)
     a.op_abs(&[0x89, 0x2d], e.place_tail_word); // mov [tail word],ebp (replaced)
-    a.op_abs(&[0x0f, 0xb6, 0x0d], fva); // movzx ecx,byte [F]
-    a.emit(&[0x83, 0xf9, 0x01]); // cmp ecx,1
-    let b_done = a.label();
-    a.jump8(0x76, b_done); // jbe done               (F == 1: the game's placement stands)
-    a.op_abs(&[0xa1], e.buf_w); // mov eax,[BUF_W]
-    a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx          (eax = BUF_W * F)
-    a.op_abs(&[0x3b, 0x05], e.client_w); // cmp eax,[CLIENT_W]
-    a.jump8(0x7f, b_done); // jg done                (would not fit: 1:1 stands)
-    a.op_abs(&[0x8b, 0x15], e.buf_h); // mov edx,[BUF_H]
-    a.emit(&[0x0f, 0xaf, 0xd1]); // imul edx,ecx          (edx = BUF_H * F)
-    a.op_abs(&[0x8b, 0x0d], e.client_h); // mov ecx,[CLIENT_H]
-    a.op_abs(&[0x2b, 0x0d], e.hint_h); // sub ecx,[HINT_H]   (ecx = CLIENT_H - HINT_H)
-    a.emit(&[0x39, 0xca]); // cmp edx,ecx
-    a.jump8(0x7f, b_done); // jg done                (would not fit: 1:1 stands)
-    a.op_abs(&[0xa3], e.draw_w); // mov [DRAW_W],eax
-    a.op_abs(&[0x89, 0x15], e.draw_h); // mov [DRAW_H],edx
-    a.op_abs(&[0xc7, 0x05], e.scaled); a.emit(&[1, 0, 0, 0]); // mov dword [SCALED],1
-    a.op_abs(&[0x83, 0x3d], e.full_client); a.emit(&[0x00]); // cmp dword [FULL_CLIENT],0
-    let centred = a.label();
-    a.jump8(0x74, centred); // je centred
-    a.op_abs(&[0xc7, 0x05], e.draw_x); a.emit(&[0, 0, 0, 0]); // mov dword [DRAW_X],0  (the battle)
-    a.op_abs(&[0xc7, 0x05], e.draw_y); a.emit(&[0, 0, 0, 0]); // mov dword [DRAW_Y],0
-    a.emit(&[0xc3]); // ret
-    a.place(centred); // a 640 x 480 screen
-    a.op_abs(&[0x2b, 0x05], e.client_w); // sub eax,[CLIENT_W] (DRAW_W - CLIENT_W <= 0)
-    a.emit(&[0xf7, 0xd8]); // neg eax
-    a.emit(&[0xd1, 0xe8]); // shr eax,1
-    a.emit(&[0x83, 0xe0, 0xfc]); // and eax,-4          (the game's own x rule)
-    a.op_abs(&[0xa3], e.draw_x); // mov [DRAW_X],eax
-    a.emit(&[0x29, 0xd1]); // sub ecx,edx            (CLIENT_H - HINT_H - DRAW_H >= 0)
-    a.emit(&[0xd1, 0xe9]); // shr ecx,1
-    a.op_abs(&[0x89, 0x0d], e.draw_y); // mov [DRAW_Y],ecx
-    a.place(b_done);
-    a.emit(&[0xc3]); // ret
+    a.op_abs(&[0xff, 0x25], s.fit_place); // jmp dword [fit_place] (returns to the game)
 
-    // ---- cave C: stdcall with the copy blitter's 8 arguments. On entry [esp+4] = dstDC,
-    // +8 dx, +0xc dy, +0x10 w, +0x14 h, +0x18 srcDC, +0x1c sx, +0x20 sy. Every push moves the
-    // remaining slots 4 further away, hence the operands below (checked in a unit test).
-    let cave_c = a.pos();
-    a.op_abs(&[0x83, 0x3d], e.scaled); a.emit(&[0x00]); // cmp dword [SCALED],0
-    let scaled = a.label();
-    a.jump8(0x75, scaled); // jne scaled
-    a.op_abs(&[0xff, 0x25], e.blit_ptr); // jmp dword ptr [BLIT_PTR] (1:1, stack untouched)
-    a.place(scaled);
-    a.op_abs(&[0x0f, 0xb6, 0x0d], fva); // movzx ecx,byte [F]
-    a.emit(&[0xff, 0x74, 0x24, 0x14]); // push dword [esp+0x14]   hSrc = h
-    a.emit(&[0xff, 0x74, 0x24, 0x14]); // push dword [esp+0x14]   wSrc = w
-    a.emit(&[0xff, 0x74, 0x24, 0x28]); // push dword [esp+0x28]   ySrc = sy
-    a.emit(&[0xff, 0x74, 0x24, 0x28]); // push dword [esp+0x28]   xSrc = sx
-    a.emit(&[0xff, 0x74, 0x24, 0x28]); // push dword [esp+0x28]   srcDC
-    a.emit(&[0x8b, 0x44, 0x24, 0x28]); // mov eax,[esp+0x28]      h
-    a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
-    a.emit(&[0x50]); // push eax                                 hDst = h * F
-    a.emit(&[0x8b, 0x44, 0x24, 0x28]); // mov eax,[esp+0x28]      w
-    a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
-    a.emit(&[0x50]); // push eax                                 wDst = w * F
-    a.emit(&[0x8b, 0x44, 0x24, 0x28]); // mov eax,[esp+0x28]      dy
-    a.op_abs(&[0x2b, 0x05], e.draw_y); // sub eax,[DRAW_Y]
-    a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
-    a.op_abs(&[0x03, 0x05], e.draw_y); // add eax,[DRAW_Y]
-    a.emit(&[0x50]); // push eax                                 yDst = DRAW_Y + (dy - DRAW_Y) * F
-    a.emit(&[0x8b, 0x44, 0x24, 0x28]); // mov eax,[esp+0x28]      dx
-    a.op_abs(&[0x2b, 0x05], e.draw_x); // sub eax,[DRAW_X]
-    a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
-    a.op_abs(&[0x03, 0x05], e.draw_x); // add eax,[DRAW_X]
-    a.emit(&[0x50]); // push eax                                 xDst = DRAW_X + (dx - DRAW_X) * F
-    a.emit(&[0xff, 0x74, 0x24, 0x28]); // push dword [esp+0x28]   dstDC
-    a.call(e.stretch_fn); // call the stand-in (stdcall, pops its 10 arguments)
-    a.emit(&[0xc2, 0x20, 0x00]); // ret 0x20               (our 8 arguments)
-
-    // ---- caves E1, E2: the replaced MOV/ADD with the cursor's buffer coordinate scaled by
-    // the effective factor (the stack slot is one return address further away in here).
-    let cave_e = |a: &mut Asm, win: u32| {
+    // ---- caves E1, E2: the replaced MOV/ADD with the cursor's buffer coordinate scaled by the
+    // DLL (the stack slot is one return address further away in here).
+    let cave_e = |a: &mut Asm, slot: u32, win: u32| {
         let at = a.pos();
         a.emit(&[0x8b, 0x44, 0x24, 0x14]); // mov eax,[esp+0x14]
-        a.op_abs(&[0x0f, 0xb6, 0x0d], fva); // movzx ecx,byte [F]
-        a.op_abs(&[0x83, 0x3d], e.scaled); a.emit(&[0x00]); // cmp dword [SCALED],0
-        let have = a.label();
-        a.jump8(0x75, have); // jne have
-        a.emit(&[0xb9, 1, 0, 0, 0]); // mov ecx,1
-        a.place(have);
-        a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
+        a.emit(&[0x50]); // push eax
+        a.op_abs(&[0xff, 0x15], slot); // call dword [fit_scale_y|fit_scale_x] (stdcall, 1 arg)
         a.op_abs(&[0x03, 0x05], win); // add eax,[WIN_Y|WIN_X]
         a.emit(&[0xc3]); // ret
         at
     };
-    let cave_e1 = cave_e(&mut a, e.win_y);
-    let cave_e2 = cave_e(&mut a, e.win_x);
+    let cave_e1 = cave_e(&mut a, s.fit_scale_y, e.win_y);
+    let cave_e2 = cave_e(&mut a, s.fit_scale_x, e.win_x);
 
     // ---- cave H: EBX (= DRAW_X) += DRAW_W / 2, for the centred hint text (TA_CENTER, P7a).
     let cave_h = a.pos();
@@ -506,85 +475,12 @@ pub fn assemble(factor: u8, cave_va: u32, e: &Engine) -> (Vec<u8>, Layout) {
     a.emit(&[0x01, 0xc3]); // add ebx,eax
     a.emit(&[0xc3]); // ret
 
-    // ---- caves V1, V2 (leg 11, 4.3): stdcall with MoveWindow's 6 arguments; on entry
-    // [esp+4] = hwnd, +8 x, +0xc y, +0x10 w, +0x14 h, +0x18 repaint. Both move the movie's frame
-    // to w * eff x h * eff at the same place; V1 then has MCI stretch the movie to fill that whole
-    // frame (the maintainer, 2026-11-24: the 320 x 240 intro sat in the frame's top-left quarter at its own
-    // size times eff). Every push moves the next wanted slot to the same displacement (unit test).
-    let fmt = a.label();
-    let push_scaled_move = |a: &mut Asm, d: u8| {
-        a.emit(&[0xff, 0x74, 0x24, d]); // push dword [esp+d]    repaint
-        a.emit(&[0x8b, 0x44, 0x24, d]); // mov eax,[esp+d]       h
-        a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
-        a.emit(&[0x50]); // push eax                             h * eff
-        a.emit(&[0x8b, 0x44, 0x24, d]); // mov eax,[esp+d]       w
-        a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
-        a.emit(&[0x50]); // push eax                             w * eff
-        a.emit(&[0xff, 0x74, 0x24, d]); // push dword [esp+d]    y
-        a.emit(&[0xff, 0x74, 0x24, d]); // push dword [esp+d]    x
-        a.emit(&[0xff, 0x74, 0x24, d]); // push dword [esp+d]    hwnd
-        a.op_abs(&[0xff, 0x15], e.imp_move_window); // call [MoveWindow]
-    };
-    let eff_in_ecx = |a: &mut Asm| {
-        a.op_abs(&[0x0f, 0xb6, 0x0d], fva); // movzx ecx,byte [F]
-        a.op_abs(&[0x83, 0x3d], e.scaled); a.emit(&[0x00]); // cmp dword [SCALED],0
-        let have = a.label();
-        a.jump8(0x75, have); // jne have
-        a.emit(&[0xb9, 1, 0, 0, 0]); // mov ecx,1
-        a.place(have);
-    };
-    let cave_v1 = a.pos();
-    a.emit(&[0x83, 0xec, 0x50]); // sub esp,0x50          (rect at [esp], string at [esp+0x10])
-    a.emit(&[0x8d, 0x04, 0x24]); // lea eax,[esp]
-    a.emit(&[0x50]); // push eax
-    a.emit(&[0xff, 0x74, 0x24, 0x58]); // push dword [esp+0x58]   hwnd
-    // The movie's own size. Unused since the movie fills the frame (2026-11-24); the call stays so
-    // the per-edition import table, the port tool and the cave layout tests are unchanged.
-    a.op_abs(&[0xff, 0x15], e.imp_get_client_rect); // call [GetClientRect]
-    eff_in_ecx(&mut a);
-    push_scaled_move(&mut a, 0x68);
-    a.op_abs(&[0x0f, 0xb6, 0x0d], fva); // movzx ecx,byte [F]  (the call clobbered ECX)
-    a.op_abs(&[0x83, 0x3d], e.scaled); a.emit(&[0x00]); // cmp dword [SCALED],0
-    let v1_done = a.label();
-    a.jump8(0x74, v1_done); // je done
-    a.emit(&[0x83, 0xf9, 0x01]); // cmp ecx,1
-    a.jump8(0x76, v1_done); // jbe done               (eff == 1: no MCI command at all)
-    a.emit(&[0x8b, 0x44, 0x24, 0x64]); // mov eax,[esp+0x64]  h (the entry argument)
-    a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
-    a.emit(&[0x50]); // push eax
-    a.emit(&[0x8b, 0x44, 0x24, 0x64]); // mov eax,[esp+0x64]  w (one push deeper)
-    a.emit(&[0x0f, 0xaf, 0xc1]); // imul eax,ecx
-    a.emit(&[0x50]); // push eax
-    a.push_label(fmt); // push fmt
-    a.emit(&[0x8d, 0x44, 0x24, 0x1c]); // lea eax,[esp+0x1c]  the string buffer
-    a.emit(&[0x50]); // push eax
-    a.op_abs(&[0xff, 0x15], e.imp_wsprintf); // call [wsprintfA] (cdecl)
-    a.emit(&[0x83, 0xc4, 0x10]); // add esp,0x10
-    a.emit(&[0x6a, 0x00]); // push 0                  hwndCallback
-    a.emit(&[0x6a, 0x00]); // push 0                  cchReturn
-    a.emit(&[0x6a, 0x00]); // push 0                  lpstrReturn
-    a.emit(&[0x8d, 0x44, 0x24, 0x1c]); // lea eax,[esp+0x1c]
-    a.emit(&[0x50]); // push eax                       "put mov destination at 0 0 W H"
-    a.op_abs(&[0xff, 0x15], e.imp_mci_send_string); // call [mciSendStringA] (result ignored)
-    a.place(v1_done);
-    a.emit(&[0x83, 0xc4, 0x50]); // add esp,0x50
-    a.emit(&[0xc2, 0x18, 0x00]); // ret 0x18
-
-    let cave_v2 = a.pos();
-    eff_in_ecx(&mut a);
-    push_scaled_move(&mut a, 0x18);
-    a.emit(&[0xc2, 0x18, 0x00]); // ret 0x18
-
-    let fmt_at = a.pos();
-    a.place(fmt);
-    a.emit(PUT_FORMAT);
-
     let mut code = a.finish();
-    assert!(code.len() < FACTOR_OFF, "cave code must fit before the scale byte");
-    code.resize(FACTOR_OFF, 0xcc); // int3 padding: never reached
-    code.push(factor);
-    code.resize(FACTOR_OFF + 16, 0);
-    (code, Layout { cave_a, cave_b, cave_c, cave_e1, cave_e2, cave_h, cave_v1, cave_v2, fmt: fmt_at, factor: FACTOR_OFF })
+    assert!(code.len() < TABLE_OFF, "cave code must end before the table");
+    code.resize(TABLE_OFF, 0xcc); // int3 padding: never reached
+    code.extend_from_slice(&table_bytes(smooth, e));
+    assert_eq!(code.len(), SECTION_LEN);
+    (code, Layout { cave_a, cave_b, cave_e1, cave_e2, cave_h, table: TABLE_OFF })
 }
 
 /// The replacement bytes for site A: `call cave_a; jmp resume` padded with NOPs to 43 bytes.
@@ -605,55 +501,73 @@ pub fn site_call_bytes(site: &Site, cave_va: u32) -> Vec<u8> {
     b
 }
 
-/// Every call site with the offset of the cave it calls, in section order.
-fn call_sites<'m>(m: &'m EngineMap, l: &Layout) -> [(&'m Site, usize); 8] {
+/// The replacement bytes for a direct site: `call dword [slot]` (`ff 15 <slot>`) padded with
+/// NOPs to the site's length (site C: 6 bytes, V1 and V2: 7).
+pub fn site_slot_bytes(site: &Site, slot: u32) -> Vec<u8> {
+    let mut b = vec![0x90u8; site.original.len()];
+    b[0] = 0xff;
+    b[1] = 0x15;
+    b[2..6].copy_from_slice(&slot.to_le_bytes());
+    b
+}
+
+/// Every site but A with its new bytes, for the section at `cave_va` and the slots `s`.
+fn site_bytes<'m>(m: &'m EngineMap, l: &Layout, cave_va: u32, s: &Slots) -> [(&'m Site, Vec<u8>); 8] {
+    let call = |site: &Site, cave: usize| site_call_bytes(site, cave_va + cave as u32);
     [
-        (&m.b, l.cave_b),
-        (&m.c, l.cave_c),
-        (&m.e1, l.cave_e1),
-        (&m.e2, l.cave_e2),
-        (&m.h1, l.cave_h),
-        (&m.h2, l.cave_h),
-        (&m.v1, l.cave_v1),
-        (&m.v2, l.cave_v2),
+        (&m.b, call(&m.b, l.cave_b)),
+        (&m.c, site_slot_bytes(&m.c, s.fit_blit)),
+        (&m.e1, call(&m.e1, l.cave_e1)),
+        (&m.e2, call(&m.e2, l.cave_e2)),
+        (&m.h1, call(&m.h1, l.cave_h)),
+        (&m.h2, call(&m.h2, l.cave_h)),
+        (&m.v1, site_slot_bytes(&m.v1, s.fit_movie)),
+        (&m.v2, site_slot_bytes(&m.v2, s.fit_movie)),
     ]
 }
 
-/// Add the cave section to `bytes` (the whole executable) and redirect all nine sites of the
-/// edition `m` describes, after checking every original byte first (a failure leaves the file
-/// untouched). Also neutralises relocation entries inside the sites.
-pub fn apply(bytes: &mut Vec<u8>, factor: u8, m: &EngineMap) -> Result<()> {
-    if !(1..=3).contains(&factor) {
-        return Err(Error::Unsupported(format!("picture scale {factor} (1, 2 or 3 are supported)")));
-    }
+/// Add the cave section `.lnch` (caves and table) and the import section `.lnci` (`CSFIT.DLL`
+/// and its six functions) to `bytes` (the whole executable, its fixed patches already applied)
+/// and redirect all nine sites of the edition `m` describes, after checking every original byte
+/// first (a failure leaves the file untouched). `smooth` sets the table's smoothed-look flag.
+/// Also neutralises relocation entries inside the sites (D5).
+pub fn apply(bytes: &mut Vec<u8>, smooth: bool, m: &EngineMap) -> Result<()> {
     let pe = Pe::parse(bytes)?;
+    if pe.sections.iter().any(|s| s.name == SECTION_NAME || s.name == IMPORT_SECTION_NAME) {
+        return Err(Error::Verify("the executable already has Revival's added sections".into()));
+    }
     let off = |va: u32, what: &str| pe.va_to_offset(va).ok_or_else(|| Error::Verify(format!("cave {what} is not in the file")));
     let off_a = off(m.a.va, &m.a.name)?;
     check(bytes, off_a, &m.a.original, &m.a.name)?;
-    let (probe, probe_layout) = assemble(factor, 0, &m.engine);
     let mut site_offs = Vec::new();
-    for (s, _) in call_sites(m, &probe_layout) {
+    for s in m.call_sites_unplaced() {
         let o = off(s.va, &s.name)?;
         check(bytes, o, &s.original, &s.name)?;
         site_offs.push(o);
     }
-    // The section's address is known only once appended; assemble twice (cheap, deterministic).
-    let cave_va = Pe::append_section(bytes, SECTION_NAME, &probe, SECTION_CODE_EXEC_READ)?;
-    let (code, layout) = assemble(factor, cave_va, &m.engine);
-    let pe = Pe::parse(bytes)?;
-    let cave_off = pe
-        .va_to_offset(cave_va)
-        .ok_or_else(|| Error::Verify("the added section did not map back".into()))?;
-    bytes[cave_off..cave_off + code.len()].copy_from_slice(&code);
+    // Both sections' addresses follow from the section table: .lnch next, .lnci after it, so the
+    // caves can name the import slots before .lnci exists.
+    let cave_va = pe.image_base + pe.next_section_rva();
+    let lnci_rva = pe.section_rva_after(&[SECTION_LEN as u32]);
+    let slots = Slots::from_vec(&Pe::import_slots(bytes, DLL_NAME, &IMPORTS, lnci_rva)?)?;
+    let (code, layout) = assemble(smooth, cave_va, &m.engine, &slots);
+    let got_va = Pe::append_section(bytes, SECTION_NAME, &code, SECTION_CODE_EXEC_READ)?;
+    if got_va != cave_va {
+        return Err(Error::Verify("the cave section did not land where it was laid out".into()));
+    }
     bytes[off_a..off_a + SITE_A_LEN].copy_from_slice(&site_a_bytes(m, cave_va + layout.cave_a as u32));
-    for ((s, cave), o) in call_sites(m, &layout).into_iter().zip(site_offs) {
-        let b = site_call_bytes(s, cave_va + cave as u32);
+    for ((_, b), o) in site_bytes(m, &layout, cave_va, &slots).into_iter().zip(site_offs) {
         bytes[o..o + b.len()].copy_from_slice(&b);
     }
-    pe.neutralise_relocs(bytes, &m.ranges())?;
+    Pe::parse(bytes)?.neutralise_relocs(bytes, &m.ranges())?;
+    let got = Slots::from_vec(&Pe::add_import(bytes, DLL_NAME, &IMPORTS)?)?;
+    if got != slots {
+        return Err(Error::Verify("the import slots did not land where the caves expect them".into()));
+    }
     Ok(())
 }
 
+/// Check that `bytes` holds `original` at `off`; the error names the site and both byte runs.
 fn check(bytes: &[u8], off: usize, original: &[u8], what: &str) -> Result<()> {
     let found = bytes
         .get(off..off + original.len())
@@ -709,8 +623,13 @@ mod tests {
         assert!(m.check().is_err());
     }
 
+    /// Slots at made-up but distinct addresses, for the assembly tests.
+    fn slots() -> Slots {
+        Slots::from_vec(&[0x0060_0010, 0x0060_0014, 0x0060_0018, 0x0060_001c, 0x0060_0020, 0x0060_0024]).unwrap()
+    }
+
     #[test]
-    fn site_bytes_point_at_the_caves() {
+    fn site_bytes_point_at_the_caves_and_slots() {
         let m = EngineMap::v100();
         let a = site_a_bytes(&m, 0x5f0000);
         assert_eq!(a[0], 0xe8);
@@ -718,11 +637,22 @@ mod tests {
         assert_eq!(a[5], 0xe9);
         assert_eq!(m.a.va as i64 + 10 + rel32(&a, 6) as i64, m.engine.site_a_resume as i64);
         assert!(a[10..].iter().all(|&x| x == 0x90));
-        for s in [&m.b, &m.c, &m.e1, &m.e2, &m.h1, &m.h2, &m.v1, &m.v2] {
+        for s in [&m.b, &m.e1, &m.e2, &m.h1, &m.h2] {
             let b = site_call_bytes(s, 0x5f0040);
             assert_eq!(b.len(), s.original.len(), "{}", s.name);
             assert_eq!(s.va as i64 + 5 + rel32(&b, 1) as i64, 0x5f0040, "{}", s.name);
             assert!(b[5..].iter().all(|&x| x == 0x90), "{}", s.name);
+        }
+        // Site C: call dword [fit_blit], the same length as the original call through blit_ptr.
+        let s = slots();
+        let l = assemble(false, BASE, &m.engine, &s).1;
+        let sites = site_bytes(&m, &l, BASE, &s);
+        let c = &sites[1];
+        assert_eq!(c.0.name, "site C");
+        assert_eq!(c.1, [&[0xff, 0x15][..], &s.fit_blit.to_le_bytes()].concat());
+        // V1, V2: call dword [fit_movie]; nop (the original had a CS: prefix byte).
+        for v in [&sites[6], &sites[7]] {
+            assert_eq!(v.1, [&[0xff, 0x15][..], &s.fit_movie.to_le_bytes(), &[0x90]].concat(), "{}", v.0.name);
         }
     }
 
@@ -756,201 +686,82 @@ mod tests {
     }
 
     #[test]
-    fn caves_reference_the_right_places() {
+    fn caves_are_the_documented_instructions() {
         let m = EngineMap::v100();
-        for f in 1..=3u8 {
-            let (code, l) = assemble(f, BASE, &m.engine);
-            assert_eq!(code[l.factor], f);
-            assert_eq!(code.len(), FACTOR_OFF + 16);
-            // cave A calls the hint function.
-            let ca = l.cave_a + code[l.cave_a..].iter().position(|&x| x == 0xe8).unwrap();
-            assert_eq!(call_target(&code, BASE, ca), m.engine.hint_height_fn);
-            // cave B starts with the two replaced instructions, byte for byte.
-            assert_eq!(&code[l.cave_b..l.cave_b + 8], &m.b.original[..]);
-            // cave C: flag check, then the tail jump through the blitter pointer.
-            assert_eq!(&code[l.cave_c..l.cave_c + 2], &[0x83, 0x3d]);
-            assert_eq!(u32_at(&code, l.cave_c + 2), m.engine.scaled);
-            assert_eq!(&code[l.cave_c + 7..l.cave_c + 9], &[0x75, 0x06]);
-            assert_eq!(&code[l.cave_c + 9..l.cave_c + 11], &[0xff, 0x25]);
-            assert_eq!(u32_at(&code, l.cave_c + 11), m.engine.blit_ptr);
-            // cave C's one call reaches the StretchBlt stand-in and is followed by ret 0x20.
-            let cc = l.cave_c + code[l.cave_c..l.cave_e1].iter().position(|&x| x == 0xe8).unwrap();
-            assert_eq!(call_target(&code, BASE, cc), m.engine.stretch_fn);
-            assert_eq!(&code[cc + 5..cc + 8], &[0xc2, 0x20, 0x00]);
-            assert_eq!(cc + 8, l.cave_e1);
-            // E1/E2 end by adding the window's y and x.
-            assert_eq!(u32_at(&code, l.cave_e2 - 5), m.engine.win_y);
-            assert_eq!(u32_at(&code, l.cave_h - 5), m.engine.win_x);
-            // cave H reads DRAW_W, halves it, adds it to EBX.
-            assert_eq!(&code[l.cave_h..l.cave_h + 10], &[0xa1, 0xfc, 0xc1, 0x50, 0x00, 0xd1, 0xe8, 0x01, 0xc3, 0xc3]);
-            // Every cave ends just before the next one starts, with ret (or ret 0x20, ret 0x18).
-            for end in [l.cave_b, l.cave_c, l.cave_e2, l.cave_h, l.cave_v1] {
-                assert_eq!(code[end - 1], 0xc3, "ret before {end:#x}");
-            }
-            assert_eq!(&code[l.cave_v2 - 3..l.cave_v2], &[0xc2, 0x18, 0x00]);
-            assert_eq!(&code[l.fmt - 3..l.fmt], &[0xc2, 0x18, 0x00]);
-            // The format string follows the caves, NUL-terminated, then int3 up to the scale byte.
-            assert_eq!(&code[l.fmt..l.fmt + PUT_FORMAT.len()], PUT_FORMAT);
-            let last_code = code[..l.factor].iter().rposition(|&x| x != 0xcc).unwrap();
-            assert_eq!(last_code, l.fmt + PUT_FORMAT.len() - 1);
-            assert_eq!(l.factor, 0x300);
-            // The scale byte is read exactly eight times: caves A, B, C, E1, E2, V1 (twice), V2.
-            let needle = (BASE + l.factor as u32).to_le_bytes();
-            assert_eq!(code.windows(4).filter(|w| *w == needle).count(), 8);
-            // V1's push of the format string names its absolute address.
-            let fmt_va = (BASE + l.fmt as u32).to_le_bytes();
-            let mut push_fmt = vec![0x68];
-            push_fmt.extend_from_slice(&fmt_va);
-            assert_eq!(code[l.cave_v1..l.cave_v2].windows(5).filter(|w| *w == &push_fmt[..]).count(), 1);
-            // The four import slots are called through, each from the caves that need it.
-            let calls = |slot: u32| {
-                let mut n = vec![0xff, 0x15];
-                n.extend_from_slice(&slot.to_le_bytes());
-                code.windows(6).filter(|w| *w == &n[..]).count()
-            };
-            assert_eq!(calls(m.engine.imp_get_client_rect), 1);
-            assert_eq!(calls(m.engine.imp_move_window), 2);
-            assert_eq!(calls(m.engine.imp_wsprintf), 1);
-            assert_eq!(calls(m.engine.imp_mci_send_string), 1);
-        }
-        let (c1, _) = assemble(2, BASE, &m.engine);
-        let (c2, _) = assemble(2, BASE, &m.engine);
-        assert_eq!(c1, c2, "deterministic");
+        let e = &m.engine;
+        let s = slots();
+        let (code, l) = assemble(false, BASE, e, &s);
+        assert_eq!(code.len(), SECTION_LEN);
+        let abs = |v: u32| v.to_le_bytes().to_vec();
+        let cat = |parts: &[&[u8]]| parts.concat();
+        // Cave A: the hint and full-client part as 0.1.0 had it, then fit_size into ESI and EBX.
+        let hint_call = l.cave_a + 11;
+        assert_eq!(call_target(&code, BASE, hint_call), e.hint_height_fn);
+        let a_bytes = cat(&[
+            &[0x31, 0xc0, 0x83, 0x3d],
+            &abs(e.hint_under_map),
+            &[0x00, 0x74, 0x05],
+            &code[hint_call..hint_call + 5],
+            &[0xa3],
+            &abs(e.hint_h),
+            &[0xc7, 0x05],
+            &abs(e.full_client),
+            &[1, 0, 0, 0, 0xff, 0x15],
+            &abs(s.fit_size),
+            &[0x89, 0xc6, 0x89, 0xd3, 0xc3],
+        ]);
+        assert_eq!(&code[l.cave_a..l.cave_b], &a_bytes[..]);
+        // Cave B: the replaced instructions byte for byte, then the tail jump to fit_place.
+        let b_bytes = cat(&[&m.b.original, &[0xff, 0x25], &abs(s.fit_place)]);
+        assert_eq!(&code[l.cave_b..l.cave_e1], &b_bytes[..]);
+        // Caves E1, E2: [esp+0x14] through fit_scale_y / fit_scale_x, plus the window's y / x.
+        let e_bytes = |slot: u32, win: u32| cat(&[&[0x8b, 0x44, 0x24, 0x14, 0x50, 0xff, 0x15], &abs(slot), &[0x03, 0x05], &abs(win), &[0xc3]]);
+        assert_eq!(&code[l.cave_e1..l.cave_e2], &e_bytes(s.fit_scale_y, e.win_y)[..]);
+        assert_eq!(&code[l.cave_e2..l.cave_h], &e_bytes(s.fit_scale_x, e.win_x)[..]);
+        // Cave H unchanged: reads DRAW_W, halves it, adds it to EBX.
+        assert_eq!(&code[l.cave_h..l.cave_h + 10], &[0xa1, 0xfc, 0xc1, 0x50, 0x00, 0xd1, 0xe8, 0x01, 0xc3, 0xc3]);
+        // int3 from the end of cave H up to the table.
+        assert!(code[l.cave_h + 10..TABLE_OFF].iter().all(|&x| x == 0xcc));
+        assert_eq!(l.table, 0x100);
+        // Each slot is called (or jumped through) exactly where the design says, nowhere else.
+        let uses = |slot: u32| code[..TABLE_OFF].windows(4).filter(|w| *w == &slot.to_le_bytes()[..]).count();
+        assert_eq!([uses(s.fit_size), uses(s.fit_place), uses(s.fit_scale_x), uses(s.fit_scale_y)], [1, 1, 1, 1]);
+        assert_eq!([uses(s.fit_blit), uses(s.fit_movie)], [0, 0], "C, V1 and V2 call their slots directly");
+        // Deterministic, and the smoothed flag changes only the table's flags word.
+        assert_eq!(assemble(false, BASE, e, &s).0, code);
+        let smooth = assemble(true, BASE, e, &s).0;
+        let diff: Vec<usize> = (0..code.len()).filter(|&i| code[i] != smooth[i]).collect();
+        assert_eq!(diff, vec![TABLE_OFF + 4]);
     }
 
-    /// Cave B is byte for byte the design's (leg 11, 4.1) for the 1.00 map with the section at
-    /// 0x0051e000 (scale byte at 0x0051e300): the oracle was assembled and disassembled by hand.
+    /// The table's layout is D4's, field by field.
     #[test]
-    fn cave_b_is_the_designed_bytes() {
-        let oracle = crate::patch::hex_bytes(concat!(
-            "31ed892d5ce049000fb60d00e3510083f9017678a1d8c150000fafc13b057cae50007f688b15dcc150000fafd1",
-            "8b0d80ae50002b0d8cae500039ca7f4fa3fcc15000891500c25000c70504c2500001000000833d90ae5000007415",
-            "c705f4c1500000000000c705f8c1500000000000c32b057cae5000f7d8d1e883e0fca3f4c1500029d1d1e9890df8",
-            "c15000c3",
-        ))
-        .unwrap();
-        let (code, l) = assemble(2, BASE, &EngineMap::v100().engine);
-        assert_eq!(oracle.len(), 141);
-        assert_eq!(&code[l.cave_b..l.cave_c], &oracle[..]);
-    }
-
-    /// Model a cave's stack: the symbolic values pushed, the pushes and loads it makes
-    /// (`push [esp+d]`, `mov eax,[esp+d]`, `imul eax,ecx`, `push eax`), up to the first `call`.
-    /// Returns the stack (top last) and the index of the call.
-    fn model_stack(code: &[u8], mut i: usize, mut stack: Vec<i64>) -> (Vec<i64>, usize) {
-        let at = |stack: &Vec<i64>, disp: usize| stack[stack.len() - 1 - disp / 4];
-        let mut eax = -1i64;
-        loop {
-            match code[i] {
-                0xff if code[i + 1] == 0x74 => {
-                    assert_eq!(code[i + 2], 0x24);
-                    let v = at(&stack, code[i + 3] as usize);
-                    stack.push(v);
-                    i += 4;
-                }
-                0xff if code[i + 1] == 0x15 => return (stack, i),
-                0x8b => {
-                    assert_eq!(&code[i + 1..i + 3], &[0x44, 0x24]);
-                    eax = at(&stack, code[i + 3] as usize);
-                    i += 4;
-                }
-                0x0f => i += 3, // imul eax,ecx
-                0x50 => {
-                    stack.push(100 + eax); // "derived from slot eax"
-                    i += 1;
-                }
-                b => panic!("unexpected opcode {b:#x} at {i:#x}"),
-            }
+    fn the_table_is_the_designed_layout() {
+        let e = EngineMap::v100().engine;
+        let t = table_bytes(true, &e);
+        assert_eq!(&t[..4], b"CSF1");
+        let at = |o: usize| u32_at(&t, o);
+        assert_eq!(at(0x04), 1, "bit 0: smoothed");
+        assert_eq!(table_bytes(false, &e)[4], 0);
+        let want = [
+            (0x08, e.client_w),
+            (0x0c, e.client_h),
+            (0x10, e.hint_h),
+            (0x14, e.full_client),
+            (0x18, e.buf_w),
+            (0x1c, e.buf_h),
+            (0x20, e.draw_x),
+            (0x24, e.draw_y),
+            (0x28, e.draw_w),
+            (0x2c, e.draw_h),
+            (0x30, e.scaled),
+            (0x34, e.blit_ptr),
+            (0x38, e.imp_mci_send_string),
+            (0x3c, 0),
+        ];
+        for (o, v) in want {
+            assert_eq!(at(o), v, "table +{o:#x}");
         }
-    }
-
-    /// Caves V1 and V2 pass MoveWindow (hwnd, x, y, w * eff, h * eff, repaint) from their own
-    /// six arguments; V1's local frame and its two later calls line up too.
-    #[test]
-    fn caves_v1_and_v2_move_the_frame_and_scale_the_movie() {
-        let m = EngineMap::v100();
-        let (code, l) = assemble(2, BASE, &m.engine);
-        // Entry stack: [ret, hwnd, x, y, w, h, repaint] as slots 0..6 (top of stack last).
-        let entry: Vec<i64> = (0..7).rev().collect();
-        // V2: past movzx (7), cmp (7), jne (2), mov ecx,1 (5).
-        let (stack, call) = model_stack(&code, l.cave_v2 + 21, entry.clone());
-        assert_eq!(&code[call..call + 2], &[0xff, 0x15]);
-        assert_eq!(u32_at(&code, call + 2), m.engine.imp_move_window);
-        let args: Vec<i64> = stack.iter().rev().take(6).copied().collect();
-        assert_eq!(args, vec![1, 2, 3, 104, 105, 6]);
-        // V1: sub esp,0x50 makes 20 local slots (rect 0..3, string 4..19), then GetClientRect
-        // takes (hwnd, &rect).
-        assert_eq!(&code[l.cave_v1..l.cave_v1 + 3], &[0x83, 0xec, 0x50]);
-        let mut v1 = entry;
-        v1.extend((0..20).map(|k| -1000 - k)); // locals, [esp] = -1019 .. [esp+0x4c] = -1000
-        v1.push(-2000); // push eax (&rect)
-        let (after_rect_push, call0) = model_stack(&code, l.cave_v1 + 7, v1);
-        assert_eq!(u32_at(&code, call0 + 2), m.engine.imp_get_client_rect);
-        assert_eq!(after_rect_push.iter().rev().take(2).copied().collect::<Vec<_>>(), vec![1, -2000]);
-        let mut frame = after_rect_push;
-        frame.truncate(frame.len() - 2); // stdcall: GetClientRect pops its two
-        // Past the call (6), movzx (7), cmp (7), jne (2), mov ecx,1 (5).
-        let (stack, call1) = model_stack(&code, call0 + 27, frame.clone());
-        assert_eq!(u32_at(&code, call1 + 2), m.engine.imp_move_window);
-        let args: Vec<i64> = stack.iter().rev().take(6).copied().collect();
-        assert_eq!(args, vec![1, 2, 3, 104, 105, 6]);
-        // After MoveWindow pops six, the MCI rectangle reads the entry h at [esp+0x64] and, one
-        // push deeper, the entry w at [esp+0x64] again, so the movie fills the w*eff x h*eff frame
-        // (negative control: the old reads at [esp+0xc] reached the GetClientRect rectangle).
-        let mcis: Vec<usize> = (call1..l.cave_v2 - 4)
-            .filter(|&i| code[i..i + 3] == [0x8b, 0x44, 0x24] && code[i + 4..i + 7] == [0x0f, 0xaf, 0xc1])
-            .collect();
-        assert_eq!(mcis.len(), 2, "two scaled reads after MoveWindow");
-        assert!(mcis.iter().all(|&i| code[i + 3] == 0x64));
-        let slot = |st: &Vec<i64>, d: u8| st[st.len() - 1 - usize::from(d) / 4];
-        assert_eq!(slot(&frame, 0x64), 5, "first read is h");
-        let mut deeper = frame.clone();
-        deeper.push(-3000);
-        assert_eq!(slot(&deeper, 0x64), 4, "second read is w");
-        assert_ne!(slot(&frame, 0x0c), 5);
-        // The string buffer at [esp+0x10] is [esp+0x1c] after three pushes.
-        assert_eq!(frame[frame.len() - 1 - 4], -1015);
-        // V1 ends add esp,0x50; ret 0x18.
-        assert_eq!(&code[l.cave_v2 - 6..l.cave_v2], &[0x83, 0xc4, 0x50, 0xc2, 0x18, 0x00]);
-    }
-
-    /// Simulate cave C's pushes on a model stack and check every argument lands in place.
-    #[test]
-    fn cave_c_passes_the_scaled_rectangle() {
-        let m = EngineMap::v100();
-        let (code, l) = assemble(3, BASE, &m.engine);
-        // Entry stack: [ret, dstDC, dx, dy, w, h, srcDC, sx, sy] as symbolic slot numbers 0..8.
-        let mut stack: Vec<i64> = (0..9).rev().collect(); // top of stack is the last element
-        let at = |stack: &Vec<i64>, disp: usize| stack[stack.len() - 1 - disp / 4];
-        let mut i = l.cave_c + 15 + 7; // past the flag check, the tail jump and movzx
-        let mut eax = -1i64;
-        loop {
-            match code[i] {
-                0xff => {
-                    // push dword [esp+disp8]
-                    assert_eq!(&code[i + 1..i + 3], &[0x74, 0x24]);
-                    let v = at(&stack, code[i + 3] as usize);
-                    stack.push(v);
-                    i += 4;
-                }
-                0x8b => {
-                    assert_eq!(&code[i + 1..i + 3], &[0x44, 0x24]);
-                    eax = at(&stack, code[i + 3] as usize);
-                    i += 4;
-                }
-                0x0f => i += 3, // imul eax,ecx
-                0x2b | 0x03 => i += 6, // sub/add eax,[DRAW_x]
-                0x50 => {
-                    stack.push(100 + eax); // marks "derived from slot eax"
-                    i += 1;
-                }
-                0xe8 => break,
-                b => panic!("unexpected opcode {b:#x} at {i:#x}"),
-            }
-        }
-        // The callee sees, from [esp] upwards: dstDC, x', y', w', h', srcDC, sx, sy, w, h.
-        let args: Vec<i64> = stack.iter().rev().take(10).copied().collect();
-        assert_eq!(args, vec![1, 102, 103, 104, 105, 6, 7, 8, 4, 5]);
     }
 
     #[test]
@@ -978,28 +789,40 @@ mod tests {
             b[o..o + s.original.len()].copy_from_slice(&s.original);
         }
         let before = b.clone();
-        apply(&mut b, 2, &m).unwrap();
+        apply(&mut b, false, &m).unwrap();
         let pe = Pe::parse(&b).unwrap();
-        let sec = pe.sections.last().unwrap();
-        assert_eq!(sec.name, SECTION_NAME);
+        let n = pe.sections.len();
+        let (sec, imp) = (&pe.sections[n - 2], &pe.sections[n - 1]);
+        assert_eq!((sec.name.as_str(), imp.name.as_str()), (SECTION_NAME, IMPORT_SECTION_NAME));
+        assert_eq!((sec.vsize, sec.flags), (SECTION_LEN as u32, SECTION_CODE_EXEC_READ));
+        // The rebuilt imports name CSFIT.DLL and its six functions, and the caves use its slots.
+        let imports = Pe::imports(&b).unwrap();
+        assert_eq!(imports.last().unwrap().0, DLL_NAME);
+        assert_eq!(imports.last().unwrap().1, IMPORTS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let ft = u32_at(&b, imp.raw as usize + 16); // the only descriptor: this file had no imports
+        let slots = Slots::from_vec(&(0..6).map(|i| pe.image_base + ft + 4 * i).collect::<Vec<_>>()).unwrap();
         let cave_va = pe.image_base + sec.va;
-        let (code, l) = assemble(2, cave_va, &m.engine);
+        let (code, l) = assemble(false, cave_va, &m.engine, &slots);
         assert_eq!(&b[sec.raw as usize..sec.raw as usize + code.len()], &code[..]);
-        // Each site calls its cave; both H sites call the same one.
+        // Each call site calls its cave; both H sites the same one; C and V1/V2 call their slots.
         let target = |va: u32| {
             let o = pe.va_to_offset(va).unwrap();
             call_target(&b, va - o as u32, o)
         };
         assert_eq!(target(m.a.va), cave_va + l.cave_a as u32);
         assert_eq!(target(m.b.va), cave_va + l.cave_b as u32);
-        assert_eq!(target(m.c.va), cave_va + l.cave_c as u32);
         assert_eq!(target(m.e1.va), cave_va + l.cave_e1 as u32);
         assert_eq!(target(m.e2.va), cave_va + l.cave_e2 as u32);
         assert_eq!(target(m.h1.va), cave_va + l.cave_h as u32);
         assert_eq!(target(m.h2.va), cave_va + l.cave_h as u32);
-        assert_eq!(target(m.v1.va), cave_va + l.cave_v1 as u32);
-        assert_eq!(target(m.v2.va), cave_va + l.cave_v2 as u32);
-        // Only the nine sites, the headers and the new section changed.
+        let at = |va: u32, len: usize| {
+            let o = pe.va_to_offset(va).unwrap();
+            b[o..o + len].to_vec()
+        };
+        assert_eq!(at(m.c.va, 6), site_slot_bytes(&m.c, slots.fit_blit));
+        assert_eq!(at(m.v1.va, 7), site_slot_bytes(&m.v1, slots.fit_movie));
+        assert_eq!(at(m.v2.va, 7), site_slot_bytes(&m.v2, slots.fit_movie));
+        // Only the nine sites, the headers and the new sections changed.
         let inside = |i: usize| {
             m.ranges().iter().any(|&(va, n)| {
                 let o = pe.va_to_offset(va).unwrap();
@@ -1008,15 +831,19 @@ mod tests {
         };
         let changed: Vec<usize> = (0..before.len()).filter(|&i| before[i] != b[i]).collect();
         assert!(changed.iter().all(|&i| inside(i) || i < 0x400), "{changed:x?}");
-        // Refuses a second time (the originals are gone), and a bad factor.
-        assert!(apply(&mut b, 2, &m).is_err());
-        assert!(apply(&mut before.clone(), 4, &m).is_err());
+        // The smoothed build differs from the sharp one only in the table's flags word.
+        let mut smooth = before.clone();
+        apply(&mut smooth, true, &m).unwrap();
+        let diff: Vec<usize> = (0..b.len()).filter(|&i| b[i] != smooth[i]).collect();
+        assert_eq!(diff, vec![sec.raw as usize + TABLE_OFF + 4]);
+        // Refuses a second time.
+        assert!(apply(&mut b, false, &m).is_err());
         // A single wrong original byte anywhere refuses and leaves the file untouched.
         let mut bad = before.clone();
         let o = pe.va_to_offset(m.h2.va).unwrap();
         bad[o] ^= 1;
         let snapshot = bad.clone();
-        assert!(apply(&mut bad, 2, &m).is_err());
+        assert!(apply(&mut bad, false, &m).is_err());
         assert_eq!(bad, snapshot);
     }
 }

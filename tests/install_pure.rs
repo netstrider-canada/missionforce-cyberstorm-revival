@@ -89,7 +89,7 @@ mod settings;
 use missionforce_cyberstorm_revival::{cave, editions, install, logging, pe, remove, report, settings};
 
 use install::*;
-use settings::{Music, Settings, allowed_scales, expected_buffer};
+use settings::{Music, Settings, expected_buffer};
 use std::path::{Path, PathBuf};
 
 /// A fresh, empty scratch folder under the target directory for one test.
@@ -199,7 +199,7 @@ fn the_install_folder_is_never_inside_the_source() {
 
 #[test]
 fn plan_round_trips_through_settings() {
-    let s = Settings { install_dir: PathBuf::from(r"C:\Games\CyberStorm"), scale: 2, music: Music::Off, music_volume: 40, ..Settings::default() };
+    let s = Settings { install_dir: PathBuf::from(r"C:\Games\CyberStorm"), smooth: true, music: Music::Off, music_volume: 40, ..Settings::default() };
     let p = Plan::from_settings(Source::Drive('e'), &s);
     assert_eq!(p.dest, s.install_dir);
     assert!(!p.stay_on_top);
@@ -214,7 +214,7 @@ fn plan_round_trips_through_settings() {
     assert!(asked.to_settings("1.10a-en").official_update);
     let d = Plan::new(Source::Folder(PathBuf::from("x")), PathBuf::from("y"));
     assert!(d.extra_terrain && d.colour_cycling_fix && d.play_intro && d.fullscreen);
-    assert_eq!((d.scale, d.music), (1, Music::Tracks));
+    assert_eq!((d.smooth, d.music), (false, Music::Tracks));
 }
 
 #[test]
@@ -380,29 +380,27 @@ fn update_steps_and_progress_words() {
 
 #[test]
 fn expected_buffer_table() {
-    assert_eq!(expected_buffer(1920, 1080, 0, 1), (1920, 1080, 1772, 994));
-    assert_eq!(expected_buffer(1366, 768, 0, 1).0, 1364);
-    assert_eq!(expected_buffer(3840, 2160, 0, 2), (1920, 1080, 1772, 994));
-    assert_eq!(expected_buffer(2560, 1440, 0, 1), (2560, 1200, 2412, 1114));
-    // A hint line below the map comes off the height; tiny clients clamp to 480.
-    assert_eq!(expected_buffer(1920, 1080, 20, 1).1, 1060);
-    assert_eq!(expected_buffer(800, 500, 40, 1).1, 480);
+    // The battle buffer is as wide as the client at the menus' factor (design leg 14, D2):
+    // 480 rows on a wide screen, a multiple of 4 across.
+    assert_eq!(expected_buffer(1920, 1080, 0), (852, 480, 704, 394));
+    assert_eq!(expected_buffer(1366, 768, 0).0, 856);
+    assert_eq!(expected_buffer(3840, 2160, 0), (852, 480, 704, 394));
+    assert_eq!(expected_buffer(5120, 1440, 0).0, 1708);
+    // A hint line below the map comes off the height first; a tall client grows the rows.
+    assert_eq!(expected_buffer(1920, 1080, 40).0, 888);
+    assert_eq!(expected_buffer(1280, 1024, 0).1, 512);
 }
 
 #[test]
-fn scales() {
-    assert_eq!(allowed_scales(1920, 1080), [1, 2]);
-    assert_eq!(allowed_scales(3840, 2160), [1, 2, 3]);
-    assert_eq!(allowed_scales(1366, 768), [1]);
-    assert_eq!(allowed_scales(600, 400), [1]);
-    assert_eq!(Settings::default_for_screen(2560, 1440).scale, 2);
-    assert_eq!(Settings::default_for_screen(1920, 1080).scale, 1);
+fn recommended_settings_are_full_screen_and_sharp() {
+    let r = Settings::recommended();
+    assert!(r.fullscreen && !r.smooth);
 }
 
 #[test]
 fn settings_round_trip() {
     let d = scratch("settings");
-    let mut s = Settings::default_for_screen(3840, 2160);
+    let mut s = Settings { smooth: true, ..Settings::recommended() };
     s.install_dir = d.clone();
     s.edition = "1.00a-en".into();
     s.music = Music::Off;
@@ -504,7 +502,7 @@ fn real_disc_pipeline() {
     let dest = scratch("real");
     let mut plan = Plan::new(Source::Folder(PathBuf::from(src)), dest.clone());
     plan.music = Music::Off;
-    plan.scale = 2;
+    plan.smooth = true;
     let mut seen = Vec::new();
     let out = run(&plan, &mut |p| {
         if seen.last() != Some(&p.step) {
@@ -528,7 +526,7 @@ fn real_disc_pipeline() {
     // A rebuild keeps a saved game and the fixed archives, and re-applies the table.
     std::fs::write(game.join("MYSAVE.CBM"), b"saved").unwrap();
     let mut s = out.settings.clone();
-    s.scale = 1;
+    s.smooth = false;
     let steps = rebuild_game(&s, &mut |_| {}).unwrap();
     assert!(steps[0].notes.iter().any(|n| n.contains("MYSAVE.CBM")));
     assert!(steps[0].notes.iter().any(|n| n.contains("CYBDATA4.RBX") && n.contains("sound fix")));
@@ -711,11 +709,11 @@ fn folder_hashes(dir: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// The patched executable for each scale with the default options (P1, P3, P5, P6, P7, P8 and
-/// the cave), built exactly as step 7 builds it, must hash to the reference recorded on
-/// 2026-11-20 (leg 11 build: cave B rewritten, caves V1/V2, P8), re-pinned 2026-11-24 (cave V1 fills
-/// the frame with the movie). A change here means the table or
-/// the cave changed: update on purpose.
+/// The patched executable for each look (sharp, smoothed) with the default options (P1, P3, P5,
+/// P6, P7, P8 and the cave with the CSFIT.DLL import), built exactly as step 8 builds it, must
+/// hash to the reference recorded on 2026-11-25 (leg 14: fit zoom through CSFIT.DLL; the 0.1.0
+/// references were for scales 1, 2 and 3). A change here means the table or the cave changed:
+/// update on purpose. The 1.00 DLL with D1 and D2 is pinned the same way.
 #[test]
 #[ignore = "needs CYBERSTORM_PRISTINE pointing at a copy of the disc"]
 fn reference_exe_hashes() {
@@ -726,19 +724,28 @@ fn reference_exe_hashes() {
     let table = patch::load(patch::tables::CSTORM_1_00A_EN).unwrap();
     let o = GameOptions::from(&Settings::default());
     let select = |p: &patch::Patch| exe_patch_selected(p, &o);
-    let reference = [
-        (1u8, "0c63208157fd7315f2d9eb476e509492fdfad46bb3e34af0a2549c24b19bdc97"),
-        (2, "8924cbf514155ab16a5b10943a3a04fba73c01f5879b3a60bee3f869616bca2e"),
-        (3, "1656f383b1d0f257bc82f891fa15e86190cc2c3b5d535eaf0fc405a97949211a"),
-    ];
+    let reference = [(false, "89f58221188c1fc06492c91a55166cfe27ff802497d7ee9518c92ed945b1282f"), (true, "cec1d7721c6481d5cb84f9c3163ea8e19a6e76191f0058a6468005890213c576")];
     let map = cave::EngineMap::from_table(&table).unwrap();
-    for (f, want) in reference {
+    for (smooth, want) in reference {
         let mut b = pristine.clone();
         let pe = pe::Pe::parse(&b).unwrap();
         patch::apply(&pe, &mut b, &table, &select).unwrap();
         pe.neutralise_relocs(&mut b, &patch::ranges(&table, &select)).unwrap();
-        cave::apply(&mut b, f, &map).unwrap();
-        assert_eq!(editions::sha256_hex(&b), want, "scale {f}");
+        cave::apply(&mut b, smooth, &map).unwrap();
+        println!("1.00a-en smooth={smooth} sha256 {}", editions::sha256_hex(&b));
+        assert_eq!(editions::sha256_hex(&b), want, "smooth {smooth}");
+    }
+    // The DLL with D1 and D2, built exactly as step 6 builds it (recorded 2026-11-27, leg 15).
+    const DLL_REFERENCE_100: &str = "5fbb78fd5a1218ead84e70d59be530151e2a617bc92c421d6616e2acffd40a25";
+    let mut d = std::fs::read(PathBuf::from(std::env::var_os("CYBERSTORM_PRISTINE").unwrap()).join("CSTORM").join("CWARSDLL.DLL")).unwrap();
+    let dtable = patch::load(patch::tables::CWARSDLL_1_00A_EN).unwrap();
+    let pe = pe::Pe::parse(&d).unwrap();
+    let applied = patch::apply(&pe, &mut d, &dtable, &|p| !p.optional).unwrap();
+    pe.neutralise_relocs(&mut d, &patch::ranges(&dtable, &|p| !p.optional)).unwrap();
+    println!("1.00a-en DLL applied {applied:?} sha256 {}", editions::sha256_hex(&d));
+    assert_eq!(editions::sha256_hex(&d), DLL_REFERENCE_100, "1.00a-en DLL");
+    if let Some(dd) = std::env::var_os("CYBERSTORM_DUMP") {
+        std::fs::write(PathBuf::from(dd).join("1.00a-en-CWARSDLL.DLL"), &d).unwrap();
     }
 }
 
@@ -1116,25 +1123,22 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
             std::fs::write(f, &p.bytes).unwrap();
         }
     }
-    // Reference builds recorded on 2026-11-20 (leg 11: cave B rewritten, caves V1/V2, P8), re-pinned
-    // 2026-11-24 (cave V1 makes the movie fill its frame).
-    // A change here means a table or the cave changed: update on purpose.
-    let reference: &[(&str, Music, u8, &str)] = &[
-        ("1.10a-en", Music::Tracks, 1, "d0448546d2c88e69d841c8d85d9c97c71ffcb4cf522c5e129f27e9814755d37f"),
-        ("1.10a-en", Music::Tracks, 2, "a9283984207edb62cc7694e3ca26262f7918747535c03cd9c16cbd6e17bf498b"),
-        ("1.10a-en", Music::Tracks, 3, "16ed52c980be311ad980c7766fbb4851e9ac636fb5948d30c75538dd54bf8022"),
-        ("1.10a-en", Music::Off, 1, "317524aaea81d33fd0199880dace09a0c7477bcca977c3812f2e49b4d7b4bdb0"),
-        ("1.10a-en", Music::Off, 2, "87a1630b3ed5ba785a0eb0a991ce0162f884cee84b47ada58bf95e3e9742818c"),
-        ("1.10a-en", Music::Off, 3, "d2879865dab3acd6a9bee2b7a8f553071fb03e747ef154880be69ef328ff4890"),
-        ("gog-1.1-en", Music::Tracks, 1, "45cf01dbf00951c06a9ba93853e4987dc9c4c6ab0be9edc71d3d573104ccf384"),
-        ("gog-1.1-en", Music::Tracks, 2, "b3617fac16706377184af9316c986c7beb135bc7a7fa8f6016d2e8359104516d"),
-        ("gog-1.1-en", Music::Tracks, 3, "ae91f17fdca0b45e09d589b9d36382c24c7d81a6f53637421f9f240c36fffdaa"),
-        ("gog-1.1-en", Music::Off, 1, "f1d1cdbb8acee181b41e5c89a1c1a93765fac0ba03f91662062fb5750aa7eb46"),
-        ("gog-1.1-en", Music::Off, 2, "693a1d0139631f09c3a30bec57fc96c990d92bff7e0e22648a44cdec67f30b87"),
-        ("gog-1.1-en", Music::Off, 3, "16f1731b4948ef12ff1a6282dca4ede270f343c252771cb9310f38a4a122c9f7"),
+    // Reference builds recorded on 2026-11-25 (leg 14: fit zoom through CSFIT.DLL), for the sharp
+    // (false) and smoothed (true) looks. A change here means a table or the cave changed: update
+    // on purpose.
+    let reference: &[(&str, Music, bool, &str)] = &[
+        ("1.10a-en", Music::Tracks, false, "c6dbdd004e71774517431c678993b9dcaf80d21ab5be23ce0755064967a0fb22"),
+        ("1.10a-en", Music::Tracks, true, "81be7c4b98876e45a7960216831ecd5a75accd6f8740f2544b341396715ed4bf"),
+        ("1.10a-en", Music::Off, false, "3343416555614e73b2b27829b867e839d93c4c7cece15958be7488cf832220c1"),
+        ("1.10a-en", Music::Off, true, "83078cda00510bda8b15a5b0b7aa8141b149047b6b95e512dad80abecff38f09"),
+        ("gog-1.1-en", Music::Tracks, false, "9ef41fe3fdd2300e687770f71f5fe1d1ca9a4607a60d6929440541d9a6d8b860"),
+        ("gog-1.1-en", Music::Tracks, true, "d6f78a3ccb88d05a0c6362eedd78631a8c605b69aab188a1054243fe8b34930a"),
+        ("gog-1.1-en", Music::Off, false, "792db29f382e4b3f13930d35e0468b60db0957797e193322e402641f9914db41"),
+        ("gog-1.1-en", Music::Off, true, "876178eb39dc6859f847dafbb1cbf41aadcb5edece55b5adca5797864eafc262"),
     ];
-    // Both DLL builds are the same file: GOG's with G2 and D1 is 1.10's with D1.
-    const DLL_REFERENCE: &str = "6b2c093b368062bb2b4314c68de9c0ebe754423ef8785cca952996e2377c6458";
+    // Both DLL builds are the same file: GOG's with G2, D1 and D2 is 1.10's with D1 and D2
+    // (recorded 2026-11-27, leg 15: D2, the crash when Save or Open is pressed).
+    const DLL_REFERENCE: &str = "9333789746a9216bdc4a9c9eddc8027f0b762268b94b3069ebb581b374d7390f";
     let mut checked = 0;
     let mut builds = vec![("1.10a-en", get("CSTORM.EXE"), get("CWARSDLL.DLL"))];
     if let Some(g) = std::env::var_os("CYBERSTORM_GOG") {
@@ -1149,19 +1153,19 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
         for music in [Music::Tracks, Music::Off] {
             let o = GameOptions { music, ..GameOptions::from(&Settings::default()) };
             let select = |p: &patch::Patch| exe_patch_selected(p, &o);
-            for f in 1..=3u8 {
+            for smooth in [false, true] {
                 let mut b = exe.clone();
                 let pe = pe::Pe::parse(&b).unwrap();
                 let applied = patch::apply(&pe, &mut b, &table, &select).unwrap();
                 pe.neutralise_relocs(&mut b, &patch::ranges(&table, &select)).unwrap();
-                cave::apply(&mut b, f, &map).unwrap();
+                cave::apply(&mut b, smooth, &map).unwrap();
                 let got = editions::sha256_hex(&b);
-                println!("{id} {music:?} F={f} applied {applied:?} sha256 {got}");
-                let want = reference.iter().find(|r| r.0 == id && r.1 == music && r.2 == f).unwrap().3;
-                assert_eq!(got, want, "{id} {music:?} F={f}");
+                println!("{id} {music:?} smooth={smooth} applied {applied:?} sha256 {got}");
+                let want = reference.iter().find(|r| r.0 == id && r.1 == music && r.2 == smooth).unwrap().3;
+                assert_eq!(got, want, "{id} {music:?} smooth={smooth}");
                 checked += 1;
                 if let Some(d) = &dump {
-                    std::fs::write(d.join(format!("{id}-{music:?}-F{f}.exe")), &b).unwrap();
+                    std::fs::write(d.join(format!("{id}-{music:?}-{}.exe", if smooth { "smooth" } else { "sharp" })), &b).unwrap();
                 }
             }
         }
@@ -1176,7 +1180,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
             std::fs::write(dd.join(format!("{id}-CWARSDLL.DLL")), &d).unwrap();
         }
     }
-    assert!(checked == 6 || checked == 12, "{checked} builds checked");
+    assert!(checked == 4 || checked == 8, "{checked} builds checked");
 }
 
 // ----- leg 8: the first page identifies the source ------------------------------------------------

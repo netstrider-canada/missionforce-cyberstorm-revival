@@ -591,10 +591,9 @@ impl InstallScreen {
     fn start(&mut self, h: HWND) {
         let Some((source, _, from)) = self.source() else { return };
         let dest = PathBuf::from(&self.dest);
-        let (w, hgt) = super::screen_size();
         // Installing into an existing install keeps the player's choices; a new one starts from
-        // the defaults for this screen.
-        let base = Settings::load(&dest).unwrap_or_else(|_| Settings::default_for_screen(w, hgt));
+        // the recommended settings.
+        let base = Settings::load(&dest).unwrap_or_else(|_| Settings::recommended());
         let choices = Settings { install_dir: dest.clone(), last_run: None, ..base };
         self.cancel = Arc::new(AtomicBool::new(false));
         let offered = self.needs_update_page();

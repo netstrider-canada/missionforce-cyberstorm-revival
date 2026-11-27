@@ -1,10 +1,10 @@
 //! The launcher's own settings (design D6): what the player chose on the Settings screen, kept
-//! in `<install_dir>\launcher.toml`, plus the resolution rule that turns the desktop size and a
-//! picture scale into the buffer the game will draw.
+//! in `<install_dir>\launcher.toml`, plus the rule that gives the buffer the game will draw for
+//! a client size.
 //!
-//! The launcher never changes the desktop's display mode. It reads the desktop size, and the
-//! picture scale F (1, 2 or 3) makes the game render a buffer F times smaller that its own
-//! stretch mode blows up by exactly F (patch P4, `cave.rs`).
+//! The launcher never changes the desktop's display mode. The picture is always made as large
+//! as the screen or window allows (patch P4, `cave.rs`, and the helper DLL, design leg 14); the
+//! one picture choice left is sharp or smoothed pixels.
 //!
 //! Everything here is plain Rust and file I/O, so it is tested on a Linux host.
 
@@ -27,8 +27,6 @@ pub const MIN_BUFFER_H: u32 = 480;
 pub const PANEL_W: u32 = 148;
 /// Height of the game's top and bottom bars, subtracted from the buffer for the terrain view.
 pub const BARS_H: u32 = 86;
-/// The picture scales the code cave supports.
-pub const SCALES: [u8; 3] = [1, 2, 3];
 
 /// Where the game's CD music comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -66,8 +64,12 @@ pub struct Settings {
     pub install_dir: PathBuf,
     /// Edition id from `patches/editions.toml` (`1.00a-en`).
     pub edition: String,
-    /// Picture scale F, 1..=3.
+    /// The 0.1.0 picture scale (1..=3). No longer used (design leg 14, D6): still read from an
+    /// older file so it loads, ignored, and never written.
+    #[serde(skip_serializing)]
     pub scale: u8,
+    /// Smooth the enlarged picture (bilinear) rather than keep sharp pixels. Default off.
+    pub smooth: bool,
     /// Fill the screen (CSTORM.SET 0x24 = 1) rather than the game's own window.
     pub fullscreen: bool,
     /// "Use extra screen real-estate" (CSTORM.SET 0x18).
@@ -97,6 +99,7 @@ impl Default for Settings {
             install_dir: PathBuf::new(),
             edition: String::new(),
             scale: 1,
+            smooth: false,
             fullscreen: true,
             extra_terrain: true,
             hint_on_menu: false,
@@ -111,11 +114,11 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Defaults for a desktop of `w` x `h` pixels: as [`Settings::default`] with the picture
-    /// scale chosen by [`default_scale`]. `install_dir` and `edition` are left empty for the
-    /// caller to fill in.
-    pub fn default_for_screen(w: u32, h: u32) -> Settings {
-        Settings { scale: default_scale(w, h), ..Settings::default() }
+    /// The recommended settings ("Use recommended settings"): [`Settings::default`], which is
+    /// full screen with sharp pixels on any screen. `install_dir` and `edition` are left empty
+    /// for the caller to fill in.
+    pub fn recommended() -> Settings {
+        Settings::default()
     }
 
     /// Parse the TOML text of a settings file.
@@ -134,8 +137,8 @@ impl Settings {
     }
 
     /// Read `<install_dir>\launcher.toml`. The `install_dir` field is set to the folder it was
-    /// read from, so a moved install still points at itself. A scale outside 1..=3 or a volume
-    /// over 100 is brought back into range.
+    /// read from, so a moved install still points at itself. A volume over 100 is brought back
+    /// into range.
     pub fn load(install_dir: &Path) -> Result<Settings> {
         let path = Settings::path_in(install_dir);
         let text = std::fs::read_to_string(&path).map_err(|e| Error::io(format!("reading {}", path.display()), e))?;
@@ -158,43 +161,27 @@ impl Settings {
         std::fs::rename(&tmp, &path).map_err(|e| Error::io(format!("replacing {}", path.display()), e))
     }
 
-    /// Clamp the scale to 1..=3 and the volume to 0..=100.
+    /// Clamp the volume to 0..=100.
     pub fn normalise(&mut self) {
-        self.scale = self.scale.clamp(1, 3);
         self.music_volume = self.music_volume.min(100);
     }
 }
 
-/// The default picture scale for a desktop `w` x `h` (design D6.3): 1 when `h` <= 1200, else
-/// the smallest F with `h / F` <= 1200 (2 at 1440p and 4K, 3 at 5K), never above 3.
-pub fn default_scale(_w: u32, h: u32) -> u8 {
-    for f in SCALES {
-        if h <= MAX_BUFFER_H * u32::from(f) {
-            return f;
-        }
-    }
-    3
-}
-
-/// The picture scales that still leave the game at least 640 x 480 (`h / F >= 480` and
-/// `w / F >= 640`). A desktop smaller than 640 x 480 gets `[1]`, so there is always a choice.
-pub fn allowed_scales(w: u32, h: u32) -> Vec<u8> {
-    let v: Vec<u8> = SCALES
-        .iter()
-        .copied()
-        .filter(|&f| h / u32::from(f) >= MIN_BUFFER_H && w / u32::from(f) >= MIN_BUFFER_W)
-        .collect();
-    if v.is_empty() { vec![1] } else { v }
-}
-
-/// The buffer the game will draw and its terrain view, for a client `w` x `h`, a hint line
-/// `hint_px` high (0 when the hint is on the menu bar) and picture scale `factor` (design
-/// D6.2): `bw = (w / F) & !3`, `bh = clamp((h - hint) / F, 480, 1200)`, terrain =
-/// `(bw - 148, bh - 86)`. Returns `(bw, bh, terrain_w, terrain_h)`. A factor of 0 is read as 1.
-pub fn expected_buffer(w: u32, h: u32, hint_px: u32, factor: u8) -> (u32, u32, u32, u32) {
-    let f = u32::from(factor.max(1));
-    let bw = (w / f) & !3;
-    let bh = (h.saturating_sub(hint_px) / f).clamp(MIN_BUFFER_H, MAX_BUFFER_H);
+/// The buffer the game will draw and its terrain view for the battle, for a client `w` x `h`
+/// and a hint line `hint_px` high (0 when the hint is on the menu bar), with "Bigger
+/// battlefield" on: the helper DLL's `core_size` rule (design leg 14, D2) on the client less
+/// the hint, terrain = `(bw - 148, bh - 86)`. Returns `(bw, bh, terrain_w, terrain_h)`. The
+/// lane tests compute their expected sizes with it.
+pub fn expected_buffer(w: u32, h: u32, hint_px: u32) -> (u32, u32, u32, u32) {
+    let (cw, ah) = (u64::from(w), u64::from(h.saturating_sub(hint_px)));
+    let (bw, bh) = if cw == 0 || ah == 0 {
+        (640, 480)
+    } else if cw * 480 >= ah * 640 {
+        let bw = (((cw * 480 + ah / 2) / ah + 2) & !3).clamp(640, 5120);
+        (bw as u32, 480)
+    } else {
+        (640, ((ah * 640 + cw / 2) / cw).clamp(u64::from(MIN_BUFFER_H), u64::from(MAX_BUFFER_H)) as u32)
+    };
     (bw, bh, bw.saturating_sub(PANEL_W), bh.saturating_sub(BARS_H))
 }
 
@@ -203,29 +190,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_scale_with_the_screen() {
-        assert_eq!(default_scale(1920, 1080), 1);
-        assert_eq!(default_scale(1920, 1200), 1);
-        assert_eq!(default_scale(2560, 1440), 2);
-        assert_eq!(default_scale(3840, 2160), 2);
-        assert_eq!(default_scale(5120, 2880), 3);
-        assert_eq!(default_scale(7680, 4320), 3);
+    fn the_battle_buffer_follows_the_dll_rule() {
+        // The same cases as csfit/test_core.c (design leg 14, D8).
+        assert_eq!(expected_buffer(1920, 1080, 40), (888, 480, 740, 394));
+        assert_eq!(expected_buffer(1920, 1080, 0), (852, 480, 704, 394));
+        assert_eq!(expected_buffer(1280, 1024, 0).1, 512);
+        assert_eq!(expected_buffer(600, 1600, 0).1, 1200);
+        assert_eq!(expected_buffer(0, 0, 0).0, 640);
     }
 
     #[test]
     fn normalise_clamps() {
-        let mut s = Settings { scale: 9, music_volume: 400, ..Settings::default() };
+        let mut s = Settings { music_volume: 400, ..Settings::default() };
         s.normalise();
-        assert_eq!((s.scale, s.music_volume), (3, 100));
+        assert_eq!(s.music_volume, 100);
     }
 
     #[test]
     fn missing_keys_take_defaults() {
-        let s = Settings::from_toml("scale = 2\n").unwrap();
-        assert_eq!(s.scale, 2);
-        assert!(s.fullscreen && s.extra_terrain && s.colour_cycling_fix);
+        let s = Settings::from_toml("fullscreen = false\n").unwrap();
+        assert!(!s.fullscreen && s.extra_terrain && s.colour_cycling_fix && !s.smooth);
         assert_eq!(s.music, Music::Tracks);
         assert!(!s.official_update, "an older launcher.toml means no update");
+    }
+
+    /// A 0.1.0 file carries `scale`: it still loads, the value is ignored, and it is not
+    /// written back (design leg 14, D6).
+    #[test]
+    fn an_old_scale_is_read_and_never_written() {
+        let s = Settings::from_toml("scale = 2\nfullscreen = true\n").unwrap();
+        assert!(!s.smooth);
+        let text = s.to_toml().unwrap();
+        assert!(!text.contains("scale"), "{text}");
+        assert!(text.contains("smooth = false"), "{text}");
+        let t = Settings { smooth: true, ..Settings::default() }.to_toml().unwrap();
+        assert!(Settings::from_toml(&t).unwrap().smooth);
     }
 
     #[test]

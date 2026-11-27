@@ -1,0 +1,10 @@
+; csfit.def - CSFIT.DLL's six exports, undecorated (design leg 14, D3). The game's rebuilt
+; executable imports them by these names through its added .lnci section.
+LIBRARY CSFIT.DLL
+EXPORTS
+    fit_size
+    fit_place
+    fit_blit
+    fit_scale_x
+    fit_scale_y
+    fit_movie

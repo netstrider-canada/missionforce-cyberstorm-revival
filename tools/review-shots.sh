@@ -8,8 +8,9 @@
 #   Needs the lane prefix from `tools/wine-lane.sh setup` (disc on D:), Wine's own desktop OFF, a
 #   virtual screen with a window manager on $DISPLAY, xdotool, ImageMagick, and a built launcher
 #   (build with CYBERSTORM_LAUNCHER_MUSIC set to see the Music row). Installs into
-#   C:\Games\CyberStorm, offers "version 0.2.0" through the --update-from test hook (design leg 12,
-#   D14) from a scratch folder holding this build, and leaves the prefix clean and back at 96 dpi.
+#   C:\Games\CyberStorm, offers "version 9.9.9" through the --update-from test hook (design leg 12,
+#   D14) from a scratch folder holding this build (9.9.9 so the offer is always newer than the
+#   build under review, whatever its own version), and leaves the prefix clean and back at 96 dpi.
 #   Shots: <out>/done-page.png, welcome-offer.png, settings.png, each trimmed to the window.
 # Exit: 0 always once it ran; look at the shots (a missing one means its window never opened).
 set -uo pipefail
@@ -32,7 +33,7 @@ set_dpi() { wineserver -k 2>/dev/null; pause 1; wine reg add 'HKCU\Control Panel
 set_dpi "$dpi"
 rel=$(mktemp -d); trap 'rm -rf "$rel"' EXIT
 cp "$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe" "$rel/"
-(cd "$rel" && sha256sum CyberStormRevival.exe > SHA256SUMS); echo 0.2.0 > "$rel/VERSION"
+(cd "$rel" && sha256sum CyberStormRevival.exe > SHA256SUMS); echo 9.9.9 > "$rel/VERSION"
 bash "$CRATE/tools/wine-lane.sh" start </dev/null >/dev/null 2>&1
 wait_for 60 has "$WELCOME"; pause 3
 keys "$WELCOME" alt+i; keys "$INSTALL" Return

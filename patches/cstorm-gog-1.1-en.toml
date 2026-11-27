@@ -99,7 +99,9 @@ new = "ff 15 04 5a 4a 00"
 effect = "Sierra's own call is put back where GOG resets the desktop's display mode at exit."
 keep_relocs = true
 
-# Picture scale (P4): engine map and sites, re-derived from the target file by the tool.
+# Picture fit (P4, design leg 14): engine map and sites, re-derived from the target file by the
+# tool. stretch_fn, imp_get_client_rect and imp_wsprintf are unused since leg 14 and kept so the
+# three tables stay alike.
 [engine]
 win_x = 0x00512548
 win_y = 0x0051254c

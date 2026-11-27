@@ -186,8 +186,8 @@ mod tests {
         assert!(t.patch.iter().any(|p| p.id == "P3" && p.optional));
         assert!(t.patch.iter().any(|p| p.id == "P5" && p.optional));
         let d = load(tables::CWARSDLL_1_00A_EN).unwrap();
-        assert_eq!(d.patch.len(), 1);
-        assert_eq!(d.patch[0].id, "D1");
+        let ids: Vec<&str> = d.patch.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["D1", "D2a", "D2b"]);
         assert_eq!(hex_bytes(&d.patch[0].original).unwrap().len(), 15);
     }
 
@@ -268,7 +268,9 @@ mod tests {
         }
         for (name, text) in tables::DLL {
             let t = load(text).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(t.patch.iter().any(|p| p.id == "D1"), "{name}");
+            for id in ["D1", "D2a", "D2b"] {
+                assert!(t.patch.iter().any(|p| p.id == id && !p.optional), "{name}: {id}");
+            }
         }
     }
 
@@ -307,6 +309,13 @@ mod tests {
         for (name, text) in tables::DLL {
             let d = load(text).unwrap();
             assert_eq!(d.patch.iter().find(|p| p.id == "D1").unwrap().new, d100.patch[0].new, "{name}");
+            // D2 (leg 15): the hook procedure is byte-identical, 0x40 higher in 1.10 and GOG.
+            let shift = if name.contains("1.00a") { 0 } else { 0x40 };
+            for id in ["D2a", "D2b"] {
+                let (a, b) = (d100.patch.iter().find(|p| p.id == id).unwrap(), d.patch.iter().find(|p| p.id == id).unwrap());
+                assert_eq!((&a.original, &a.new), (&b.original, &b.new), "{name}: {id}");
+                assert_eq!(b.va, a.va + shift, "{name}: {id}");
+            }
         }
         let gd = load(tables::CWARSDLL_GOG_1_1_EN).unwrap();
         assert!(gd.patch.iter().any(|p| p.id == "G2" && p.keep_relocs));
@@ -328,6 +337,24 @@ mod tests {
         assert_eq!(b[14], 0x79, "jns");
         assert_eq!(target(14), 0x00478cd4);
         assert_eq!(p.va + 22, 0x00478cd2, "the untouched MOV EAX,EBX follows");
+    }
+
+    /// D2's two short jumps land where design leg 15 says (1.10 addresses: the 1.00 table is
+    /// the same bytes 0x40 lower): D2a's `je` on the existing `xor eax,eax; jmp` at 10016f9a,
+    /// D2b's `jmp` back on the lookup's `push ebp` at 10016f1f, after `mov ebp,eax`.
+    #[test]
+    fn d2_jumps_land_on_the_documented_addresses() {
+        let t = load(tables::CWARSDLL_1_10A_EN).unwrap();
+        let p = |id: &str| t.patch.iter().find(|p| p.id == id).unwrap().clone();
+        let (a, b) = (p("D2a"), p("D2b"));
+        let (na, nb) = (hex_bytes(&a.new).unwrap(), hex_bytes(&b.new).unwrap());
+        assert_eq!((a.va, na[0]), (0x10016f39, 0x74), "je");
+        assert_eq!(a.va as i64 + 2 + na[1] as i8 as i64, 0x10016f9a);
+        assert_eq!(b.va, 0x10016f42);
+        assert_eq!(&nb[0..2], &[0x8b, 0xe8], "mov ebp,eax");
+        assert_eq!(nb[2], 0xeb, "jmp");
+        assert_eq!(b.va as i64 + 4 + nb[3] as i8 as i64, 0x10016f1f);
+        assert!(nb[4..].iter().all(|&x| x == 0x90));
     }
 
     #[test]

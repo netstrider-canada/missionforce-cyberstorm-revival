@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-25
+
+### Added
+
+- A smooth filter you can turn on in Settings: off is how the 1996 game drew its picture, jagged; on is less jagged but with some sharp details lost.
+
+### Changed
+
+- Game display automatically adjusts to your window. The zoom setting is gone.
+- Windowed mode is working much better.
+- Revival hides its own window while the game is running.
+- To draw the picture at any size, Revival now places a small helper file of its own, CSFIT.DLL, beside the game. Uninstall removes it.
+
+### Fixed
+
+- The game no longer crashes when you press Save or Open in its save and load windows.
+
 ## [0.1.0] - 2026-11-25
 
 ### Added

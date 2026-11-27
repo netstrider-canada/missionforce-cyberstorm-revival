@@ -1,6 +1,7 @@
 //! A minimal reader for the game's 32-bit executable files (the Portable Executable format),
-//! enough to map an address in the running program to its byte in the file, to add one small
-//! section at the end of the file, and to neutralise relocation entries inside a range.
+//! enough to map an address in the running program to its byte in the file, to add a small
+//! section at the end of the file, to add one DLL to the file's import table (design leg 14,
+//! D5), and to neutralise relocation entries inside a range.
 //!
 //! This exists because the launcher repairs the player's own 1996 game files for Windows 10
 //! and 11 (see `patches/*.toml`): every change is a few bytes at an address the investigation
@@ -17,6 +18,50 @@ use crate::error::{Error, Result};
 
 /// Section characteristic flags: code, executable, readable (what `.lnch` is given).
 pub const SECTION_CODE_EXEC_READ: u32 = 0x6000_0020;
+/// Section characteristic flags: initialised data, readable, writable (what `.lnci` is given:
+/// the loader writes the new import address table there).
+pub const SECTION_DATA_READ_WRITE: u32 = 0xc000_0040;
+/// Name of the section [`Pe::add_import`] adds.
+pub const IMPORT_SECTION_NAME: &str = ".lnci";
+/// Size of one import descriptor (IMAGE_IMPORT_DESCRIPTOR).
+const IMPORT_DESCRIPTOR_LEN: usize = 20;
+
+/// Where [`Pe::add_import`] puts each part inside the `.lnci` section, as offsets from the
+/// section's start: the copied and new descriptors with their null terminator, the new DLL's
+/// lookup table and address table, each name's hint/name entry, and the DLL name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ImportLayout {
+    /// Number of descriptors in the file's existing import directory.
+    existing: usize,
+    /// Offset of the lookup table (one 4-byte entry per name, then a null).
+    ilt: usize,
+    /// Offset of the address table (the same shape).
+    iat: usize,
+    /// Offset of each name's hint/name entry.
+    names: Vec<usize>,
+    /// Offset of the NUL-terminated DLL name.
+    dll: usize,
+    /// Total length of the section's data.
+    len: usize,
+}
+
+impl ImportLayout {
+    /// The layout for `existing` old descriptors, DLL `dll` and import `names`.
+    fn new(existing: usize, dll: &str, names: &[&str]) -> ImportLayout {
+        let ilt = (existing + 2) * IMPORT_DESCRIPTOR_LEN;
+        let iat = ilt + (names.len() + 1) * 4;
+        let mut at = iat + (names.len() + 1) * 4;
+        let mut offs = Vec::with_capacity(names.len());
+        for n in names {
+            offs.push(at);
+            // hint (2 bytes), the name, its NUL, padded to an even length.
+            at += 2 + n.len() + 1;
+            at += at % 2;
+        }
+        let len = at + dll.len() + 1;
+        ImportLayout { existing, ilt, iat, names: offs, dll: at, len }
+    }
+}
 
 /// One section table entry, as far as the launcher needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +207,136 @@ impl Pe {
             }
         }
         None
+    }
+
+    /// The relative virtual address the next appended section will get: the end of the last
+    /// section, rounded up to the section alignment (the rule [`Pe::append_section`] uses).
+    pub fn next_section_rva(&self) -> u32 {
+        let end = self.sections.iter().map(|s| s.va + s.extent()).max().unwrap_or(self.size_of_headers);
+        align_up(end, self.section_align)
+    }
+
+    /// The relative virtual address a section will get when sections holding `sizes` bytes are
+    /// appended before it, in order (design leg 14, D5: `.lnci`'s address is needed before
+    /// `.lnch` exists). Each appended section's extent is the larger of its data length and its
+    /// file-aligned raw size, as [`Section::extent`] reads it back.
+    pub fn section_rva_after(&self, sizes: &[u32]) -> u32 {
+        let mut rva = self.next_section_rva();
+        for &n in sizes {
+            rva = align_up(rva + n.max(align_up(n, self.file_align)), self.section_align);
+        }
+        rva
+    }
+
+    /// The file's import descriptors (20 bytes each) up to, not including, the null one.
+    fn import_descriptors(&self, bytes: &[u8]) -> Result<Vec<[u8; IMPORT_DESCRIPTOR_LEN]>> {
+        let dir = self.opt_offset + 96 + 8;
+        if u32_at(bytes, self.opt_offset + 92)? < 2 {
+            return Err(Error::Format("executable has no import directory entry".into()));
+        }
+        let rva = u32_at(bytes, dir)?;
+        if rva == 0 {
+            return Ok(Vec::new());
+        }
+        let mut o = self.rva_to_offset(rva).ok_or_else(|| Error::Format("import directory outside any section".into()))?;
+        let mut out = Vec::new();
+        loop {
+            let d = bytes.get(o..o + IMPORT_DESCRIPTOR_LEN).ok_or_else(|| Error::Format("import directory truncated".into()))?;
+            if d.iter().all(|&b| b == 0) {
+                return Ok(out);
+            }
+            if out.len() > 4096 {
+                return Err(Error::Format("import directory has no end".into()));
+            }
+            let mut copy = [0u8; IMPORT_DESCRIPTOR_LEN];
+            copy.copy_from_slice(d);
+            out.push(copy);
+            o += IMPORT_DESCRIPTOR_LEN;
+        }
+    }
+
+    /// The absolute virtual addresses of the address-table slots [`Pe::add_import`] would give
+    /// `names` if its section were placed at relative address `section_rva`, without changing
+    /// the file. `add_import` returns the same addresses.
+    pub fn import_slots(bytes: &[u8], dll: &str, names: &[&str], section_rva: u32) -> Result<Vec<u32>> {
+        let pe = Pe::parse(bytes)?;
+        let l = ImportLayout::new(pe.import_descriptors(bytes)?.len(), dll, names);
+        Ok((0..names.len()).map(|i| pe.image_base + section_rva + (l.iat + 4 * i) as u32).collect())
+    }
+
+    /// Add DLL `dll` with the functions `names` to the file's imports (design leg 14, D5; the
+    /// same rewrite Microsoft's Detours does to add a DLL to a program). Appends a section
+    /// `.lnci` (initialised data, read + write) holding, in order: a copy of every existing
+    /// import descriptor, one new descriptor for `dll`, a null descriptor; the new descriptor's
+    /// lookup table and address table (one slot per name plus a null each); the hint/name
+    /// entries (hint 0); the DLL name. Data directory 1 (imports) is pointed at the new
+    /// directory with its new size; directory 12 (the address table directory) is left alone,
+    /// and the existing descriptors keep their original thunk addresses, so every existing
+    /// import still resolves into its old slots. Returns the absolute virtual address of each
+    /// new address-table slot, in `names` order. Refuses a file that already has `.lnci`.
+    pub fn add_import(bytes: &mut Vec<u8>, dll: &str, names: &[&str]) -> Result<Vec<u32>> {
+        let pe = Pe::parse(bytes)?;
+        if pe.sections.iter().any(|s| s.name == IMPORT_SECTION_NAME) {
+            return Err(Error::Verify(format!("the executable already has an {IMPORT_SECTION_NAME} section")));
+        }
+        if names.is_empty() || dll.is_empty() || !dll.is_ascii() || names.iter().any(|n| n.is_empty() || !n.is_ascii()) {
+            return Err(Error::Format("an added import needs a DLL name and at least one function name".into()));
+        }
+        let old = pe.import_descriptors(bytes)?;
+        let l = ImportLayout::new(old.len(), dll, names);
+        let base = pe.next_section_rva();
+        let mut data = vec![0u8; l.len];
+        for (i, d) in old.iter().enumerate() {
+            data[i * IMPORT_DESCRIPTOR_LEN..(i + 1) * IMPORT_DESCRIPTOR_LEN].copy_from_slice(d);
+        }
+        let new = old.len() * IMPORT_DESCRIPTOR_LEN;
+        put_u32(&mut data, new, base + l.ilt as u32); // OriginalFirstThunk
+        put_u32(&mut data, new + 12, base + l.dll as u32); // Name
+        put_u32(&mut data, new + 16, base + l.iat as u32); // FirstThunk
+        for (i, (n, &at)) in names.iter().zip(&l.names).enumerate() {
+            put_u32(&mut data, l.ilt + 4 * i, base + at as u32);
+            put_u32(&mut data, l.iat + 4 * i, base + at as u32);
+            data[at + 2..at + 2 + n.len()].copy_from_slice(n.as_bytes());
+        }
+        data[l.dll..l.dll + dll.len()].copy_from_slice(dll.as_bytes());
+        let va = Pe::append_section(bytes, IMPORT_SECTION_NAME, &data, SECTION_DATA_READ_WRITE)?;
+        if va != pe.image_base + base {
+            return Err(Error::Verify("the import section did not land where it was laid out".into()));
+        }
+        let dir = pe.opt_offset + 96 + 8;
+        put_u32(bytes, dir, base);
+        put_u32(bytes, dir + 4, ((old.len() + 2) * IMPORT_DESCRIPTOR_LEN) as u32);
+        Ok((0..names.len()).map(|i| va + (l.iat + 4 * i) as u32).collect())
+    }
+
+    /// The imports of the file as (DLL name, function names by name), read through data
+    /// directory 1 and each descriptor's lookup table (or its address table when it has none).
+    /// For tests and the problem report; ordinals are listed as `#n`.
+    pub fn imports(bytes: &[u8]) -> Result<Vec<(String, Vec<String>)>> {
+        let pe = Pe::parse(bytes)?;
+        let cstr = |rva: u32| -> Result<String> {
+            let o = pe.rva_to_offset(rva).ok_or_else(|| Error::Format(format!("import name at {rva:#x} outside the file")))?;
+            let end = bytes[o..].iter().position(|&b| b == 0).ok_or_else(|| Error::Format("import name has no end".into()))?;
+            Ok(String::from_utf8_lossy(&bytes[o..o + end]).into_owned())
+        };
+        let mut out = Vec::new();
+        for d in pe.import_descriptors(bytes)? {
+            let oft = u32::from_le_bytes([d[0], d[1], d[2], d[3]]);
+            let ft = u32::from_le_bytes([d[16], d[17], d[18], d[19]]);
+            let name = cstr(u32::from_le_bytes([d[12], d[13], d[14], d[15]]))?;
+            let mut o = pe.rva_to_offset(if oft != 0 { oft } else { ft }).ok_or_else(|| Error::Format("import table outside the file".into()))?;
+            let mut funcs = Vec::new();
+            loop {
+                let e = u32_at(bytes, o)?;
+                if e == 0 {
+                    break;
+                }
+                funcs.push(if e & 0x8000_0000 != 0 { format!("#{}", e & 0xffff) } else { cstr(e + 2)? });
+                o += 4;
+            }
+            out.push((name, funcs));
+        }
+        Ok(out)
     }
 
     /// Append a section holding `data` at the end of the file and register it in the headers:
@@ -332,6 +507,80 @@ pub(crate) mod tests {
         assert_eq!(n, 1);
         assert_eq!(u16_at(&b, 0x608).unwrap(), 0x0010, "entry inside the range is now absolute");
         assert_eq!(u16_at(&b, 0x60a).unwrap(), 0x3040, "entry outside the range untouched");
+    }
+
+    /// A synthetic file with an import directory: one descriptor for `GDI32.dll` importing
+    /// `BitBlt` by name and ordinal 5, lookup and address tables in the data section.
+    fn synthetic_with_imports() -> Vec<u8> {
+        let mut b = synthetic();
+        let opt = 0x80 + 24;
+        put_u32(&mut b, opt + 96 + 5 * 8, 0); // no relocations in this one
+        put_u32(&mut b, opt + 96 + 5 * 8 + 4, 0);
+        b[0x600..0x610].fill(0); // and no relocation block where the descriptor goes
+        put_u32(&mut b, opt + 96 + 8, 0x2000); // import directory at the data section start
+        put_u32(&mut b, opt + 96 + 8 + 4, 40);
+        // Descriptor (0x600): ILT 0x2040, Name 0x2080, IAT 0x2060; then a null descriptor.
+        put_u32(&mut b, 0x600, 0x2040);
+        put_u32(&mut b, 0x600 + 12, 0x2080);
+        put_u32(&mut b, 0x600 + 16, 0x2060);
+        for t in [0x640, 0x660] {
+            put_u32(&mut b, t, 0x2090); // BitBlt's hint/name
+            put_u32(&mut b, t + 4, 0x8000_0005); // ordinal 5
+        }
+        b[0x680..0x689].copy_from_slice(b"GDI32.dll");
+        b[0x692..0x698].copy_from_slice(b"BitBlt");
+        b
+    }
+
+    #[test]
+    fn adds_an_import() {
+        let mut b = synthetic_with_imports();
+        let before = b.clone();
+        let pe0 = Pe::parse(&b).unwrap();
+        assert_eq!(Pe::imports(&b).unwrap(), vec![("GDI32.dll".to_string(), vec!["BitBlt".to_string(), "#5".to_string()])]);
+        let expect_rva = pe0.next_section_rva();
+        assert_eq!(expect_rva, 0x3000);
+        let predicted = Pe::import_slots(&b, "CSFIT.DLL", &["fit_a", "fit_bb"], expect_rva).unwrap();
+        let slots = Pe::add_import(&mut b, "CSFIT.DLL", &["fit_a", "fit_bb"]).unwrap();
+        assert_eq!(slots, predicted, "the slots were predictable before the section existed");
+        // The file still parses; the new section is last, read + write data.
+        let pe = Pe::parse(&b).unwrap();
+        let s = pe.sections.last().unwrap();
+        assert_eq!((s.name.as_str(), s.va, s.flags), (IMPORT_SECTION_NAME, 0x3000, SECTION_DATA_READ_WRITE));
+        // Directory 1 points at the new directory: the old descriptor, the new one and a null.
+        assert_eq!(u32_at(&b, pe.opt_offset + 96 + 8).unwrap(), 0x3000);
+        assert_eq!(u32_at(&b, pe.opt_offset + 96 + 12).unwrap(), 60);
+        // The old descriptor is byte-equal in the copy, so its thunks are where they were.
+        let raw = s.raw as usize;
+        assert_eq!(&b[raw..raw + 20], &before[0x600..0x614]);
+        assert!(b[raw + 40..raw + 60].iter().all(|&x| x == 0), "null descriptor");
+        // Every name resolves.
+        assert_eq!(
+            Pe::imports(&b).unwrap(),
+            vec![
+                ("GDI32.dll".to_string(), vec!["BitBlt".to_string(), "#5".to_string()]),
+                ("CSFIT.DLL".to_string(), vec!["fit_a".to_string(), "fit_bb".to_string()]),
+            ]
+        );
+        // The slots are the new descriptor's address table, null-terminated, inside the section.
+        let ft = u32_at(&b, raw + 20 + 16).unwrap();
+        assert_eq!(slots, vec![pe.image_base + ft, pe.image_base + ft + 4]);
+        assert_eq!(u32_at(&b, pe.rva_to_offset(ft + 8).unwrap()).unwrap(), 0);
+        // Nothing before the new section changed but the headers.
+        assert!((0x400..before.len()).all(|i| before[i] == b[i]));
+        // A second time is refused.
+        assert!(Pe::add_import(&mut b, "CSFIT.DLL", &["fit_a"]).is_err());
+    }
+
+    #[test]
+    fn predicts_section_addresses() {
+        let mut b = synthetic_with_imports();
+        let pe = Pe::parse(&b).unwrap();
+        let after = pe.section_rva_after(&[0x140]);
+        Pe::append_section(&mut b, ".lnch", &[0u8; 0x140], SECTION_CODE_EXEC_READ).unwrap();
+        assert_eq!(Pe::parse(&b).unwrap().next_section_rva(), after);
+        let big = pe.section_rva_after(&[0x1001]);
+        assert_eq!(big, 0x5000, "0x1001 bytes take two pages");
     }
 
     #[test]

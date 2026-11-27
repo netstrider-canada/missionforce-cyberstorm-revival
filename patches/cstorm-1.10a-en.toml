@@ -80,7 +80,9 @@ original = "8b 15 ac 38 51 00 0f af d0 89 d0 c1 fa 1f f7 3d d0 38 51 00 8b 15 c8
 new = "8b 0d ac 38 51 00 2b 05 c8 38 51 00 0f af c1 99 f7 3d d0 38 51 00 89 c1 2b 3d cc 38 51 00 8b 15 b0 38 51 00 0f af d7 89 d0 c1 fa 1f f7 3d d4 38 51 00 90 90 90 90 90 90 eb 13"
 effect = "Clicks land where they point on a centred, zoomed picture: the mouse mapping takes the draw origin off before dividing (design leg 11, 4.2)."
 
-# Picture scale (P4): engine map and sites, re-derived from the target file by the tool.
+# Picture fit (P4, design leg 14): engine map and sites, re-derived from the target file by the
+# tool. stretch_fn, imp_get_client_rect and imp_wsprintf are unused since leg 14 and kept so the
+# three tables stay alike.
 [engine]
 win_x = 0x00512548
 win_y = 0x0051254c

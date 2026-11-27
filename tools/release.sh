@@ -27,7 +27,8 @@
 #      text pointer to the GitHub page), and CREDITS-AND-LICENCES.txt copied from that OUT_DIR:
 #      the very text the exe shows on its Credits screen (who made it, the disclaimer, thanks,
 #      artwork, and every licence in full; with music, the track's credit). Then zip it as
-#      target/CyberStormRevival-<ver>.zip. There is no installer (decided 2026-11-18): the
+#      target/CyberStormRevival-<ver>.zip, every file stamped with the crate's last commit time so a
+#      rebuild gives the same zip. There is no installer (decided 2026-11-18): the
 #      program runs from any folder, and its own Uninstall undoes everything it made (design
 #      leg 6). A release carries the zip and the bare exe.
 #      Guards then check the exe carries a module exactly when one was given, carries the
@@ -82,6 +83,8 @@ fi
 # 2026-11-17: WINMX.DLL from ogg-winmm 11c13ecf + libogg 1.3.6 + libvorbis 1.3.7, mingw-w64 13.
 # 2026-11-18: rtptool vendored at kr4uzi/rtptool 07f230b60602d9c35ac6f12e6c2b98f2b8d4bccd (MIT), library only.
 EXPECTED_WINMX_SHA256="1834583ca73a6d5aab6e0e1a56497cff8118c2c8e7fe066208178bce2ee21bc5"
+# 2026-11-25: CSFIT.DLL (design leg 14) from csfit/ at its first build, mingw-w64 13.
+EXPECTED_CSFIT_SHA256="544e3614060f5717d51a2b50990c96b4b3988407c836cef137bc9b2955122486"
 
 ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [ -n "$ver" ] || { echo "no version in Cargo.toml"; exit 2; }
@@ -111,7 +114,7 @@ echo "== release $ver ($stamp)"
 # A fresh clone must build what this run builds, so git may skip only the known build outputs.
 # (2026-11-19: the workspace's Python rule lib/ had silently kept libvorbis's sources out of git.)
 skipped=$(git ls-files --others --ignored --exclude-standard --directory -- . | grep -v -x -E \
-  'target/|tools/__pycache__/|resources/WINMX\.(DLL|ini)|vendor/ogg-winmm/libs/lib(ogg|vorbis|vorbisfile)\.a|vendor/rtptool/target/' || true)
+  'target/|tools/__pycache__/|resources/(WINMX\.(DLL|ini)|CSFIT\.DLL)|vendor/ogg-winmm/libs/lib(ogg|vorbis|vorbisfile)\.a|vendor/rtptool/target/' || true)
 [ -z "$skipped" ] || { echo "git ignores files a fresh clone would need:"; echo "$skipped"; exit 2; }
 
 echo "== 0. launcher music"
@@ -167,9 +170,19 @@ if [ "$got" != "$EXPECTED_WINMX_SHA256" ]; then
   exit 1
 fi
 
+echo "== 2b. CSFIT.DLL"
+tools/build-csfit.sh > "$out/build-csfit.log" 2>&1 || { tail -20 "$out/build-csfit.log"; exit 1; }
+got=$(sha256sum "$out/csfit/CSFIT.DLL" | cut -d' ' -f1)
+if [ "$got" != "$EXPECTED_CSFIT_SHA256" ]; then
+  echo "CSFIT.DLL hash $got differs from the recorded $EXPECTED_CSFIT_SHA256"
+  echo "(if csfit/ or the toolchain changed on purpose, update the constant with a dated note)"
+  exit 1
+fi
+
 echo "== 3. embed"
 cp "$out/ogg-winmm/WINMX.DLL" resources/WINMX.DLL
 cp "$out/ogg-winmm/WINMX.ini" resources/WINMX.ini
+cp "$out/csfit/CSFIT.DLL" resources/CSFIT.DLL
 
 echo "== 4. Windows build"
 # Rust writes the source path of every library into its error text, and the libraries live in
@@ -241,6 +254,11 @@ if [ -n "$music" ] && [ "$(LC_ALL=C grep -a -c -F "==== Music: $m_title ====" "$
 # release page, and nothing else.
 [ "$(LC_ALL=C grep -a -c -F 'github.com/netstrider-canada/missionforce-cyberstorm-revival/releases/latest' "$exe" || true)" -ge 1 ] \
   || { echo "the build does not carry the release page address its update check needs"; exit 1; }
+# The zip records each file's time, so every staged file gets the same one: the crate's last commit's
+# (or SOURCE_DATE_EPOCH's). Then a rebuild from the same commit gives the same zip, not only the
+# same exe (2026-11-25: two 0.2.0 runs gave one exe and two zips, by file times alone).
+when=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct -- .)}
+touch -d "@$when" "$stage"/*
 zipf="$out/CyberStormRevival-$ver.zip"
 rm -f "$zipf"; (cd "$stage" && 7z a -tzip -mx=9 -bso0 -bsp0 "$zipf" CyberStormRevival.exe LICENSE README.txt CREDITS-AND-LICENCES.txt)
 

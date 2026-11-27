@@ -26,8 +26,8 @@ use std::path::{Path, PathBuf};
 
 /// Revival's own files in the install folder, besides `pristine\` and `game\`.
 pub const INSTALL_FILES: [&str; 3] = ["audio-fix.sha256", "install.log", "launcher.toml"];
-/// Revival's own outputs in `game\`, besides the music tracks.
-pub const GAME_OUTPUTS: [&str; 3] = ["CSTORM.SET", "WINMX.DLL", "WINMX.ini"];
+/// Revival's own outputs in `game\`, besides the music tracks (CSFIT.DLL: design leg 14, D6).
+pub const GAME_OUTPUTS: [&str; 4] = ["CSTORM.SET", "WINMX.DLL", "WINMX.ini", "CSFIT.DLL"];
 /// Revival's files in its data folder, besides the logs: its records, the music choice (leg 9)
 /// and the update choice (leg 12).
 pub const DATA_FILES: [&str; 5] =

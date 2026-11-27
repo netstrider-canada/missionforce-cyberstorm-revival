@@ -27,10 +27,14 @@
 # tools/credits-test.sh.
 # Settings end to end (Save rebuilds the game folder, Cancel changes nothing, Play starts the real
 # game): tools/settings-test.sh.
-# Zoom on every kind of screen (intro, menus, battle and after it, zoom 1, a window; ZOOM_UPDATE=1
-# for Sierra's 1.1 update): tools/zoom-test.sh.
+# The fit zoom on every kind of screen (full screen at five sizes, a window resized, smoothed, a
+# movie during a resize; FIT_UPDATE=1 for Sierra's 1.1 update, FIT_GOG=<folder> for GOG):
+# tools/fit-test.sh.
 # Revival's own update (the check off by default, an update from a release folder swapped in and
 # restarted, the game rebuilt, a wrong hash list and a read-only folder refused): tools/self-update-test.sh.
+# Saving and loading through the game's own Save As and Open windows, with the Windows fault forced
+# in a copy of CWARSDLL.DLL and a control that must crash without patch D2 (SAVE_UPDATE=1 for
+# Sierra's 1.1 update, SAVE_GOG=<folder> for GOG): tools/save-test.sh.
 # Screenshots for a UI review of Install's last page, Welcome with an offer and Settings at one
 # display scale (run at 96 and 144): tools/review-shots.sh.
 # Never edit a lane test while a full run is executing it: bash reads a script as it goes.
@@ -118,7 +122,7 @@ GAME=${GAME:-$WINEPREFIX/drive_c/users/$USER/AppData/Local/CyberStorm/game}
 # Start the virtual screen on $DISPLAY unless one is already serving it.
 xvfb() {
   [ -e "/tmp/.X11-unix/X${DISPLAY#:}" ] || (Xvfb "$DISPLAY" -screen 0 "$SCREEN" -nolisten tcp >/dev/null 2>&1 &)
-  sleep 1
+  python3 -c "import time; time.sleep(1)"   # bash sleep can return at once on some hosts
 }
 LAUNCHER=${LAUNCHER:-$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe}
 RUN="$WINEPREFIX/../launcher"
@@ -156,7 +160,7 @@ case "${1:-}" in
     mkdir -p "$SHOTS"; import -window root "$SHOTS/${2:?name}.png"; echo "$SHOTS/$2.png"
     ;;
   desktop)
-    wineserver -k || true; sleep 2
+    wineserver -k || true; python3 -c "import time; time.sleep(2)"
     case "${2:-}" in
       on)  wine reg add 'HKCU\Software\Wine\Explorer' /v Desktop /d Default /f >/dev/null
            wine reg add 'HKCU\Software\Wine\Explorer\Desktops' /v Default /d "${SCREEN%x*}" /f >/dev/null ;;

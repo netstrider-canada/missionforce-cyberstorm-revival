@@ -91,8 +91,8 @@ pub fn summary(settings: &Settings, sys: &SystemInfo, problem: &str, last_log_li
     head += &format!("Revival: {}\n", env!("CARGO_PKG_VERSION"));
     head += &format!("Edition: {}\n", if settings.edition.is_empty() { "unknown" } else { &settings.edition });
     head += &format!(
-        "Settings: scale {}, {}, extra terrain {}, hint on menu {}, intro {}, music {} at {}, colour fix {}\n",
-        settings.scale,
+        "Settings: picture: fit, {}, {}, extra terrain {}, hint on menu {}, intro {}, music {} at {}, colour fix {}\n",
+        if settings.smooth { "smoothed" } else { "sharp" },
         if settings.fullscreen { "full screen" } else { "window" },
         on(settings.extra_terrain),
         on(settings.hint_on_menu),
@@ -215,7 +215,7 @@ pub fn contents(settings: &Settings, logs_dir: &Path, sys: &SystemInfo, summary_
     }
     let game = dir.join("game");
     let mut hashes = String::new();
-    for f in ["CSTORM.exe", "CWARSDLL.DLL", "CYBDATA2.RBX", "CYBDATA3.RBX", "CYBDATA4.RBX", "WINMX.DLL"] {
+    for f in ["CSTORM.exe", "CWARSDLL.DLL", "CYBDATA2.RBX", "CYBDATA3.RBX", "CYBDATA4.RBX", "WINMX.DLL", "CSFIT.DLL"] {
         match std::fs::read(game.join(f)) {
             Ok(b) => hashes += &format!("{}  game\\{f}  ({} bytes)\r\n", crate::editions::sha256_hex(&b), b.len()),
             Err(_) => hashes += &format!("(missing)  game\\{f}\r\n"),
