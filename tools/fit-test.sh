@@ -95,7 +95,7 @@ settings() {
 # play: press Play and wait for the game's window; sets GPID and GWIN.
 play() {
   keys "$WELCOME" alt+p
-  GPID=""; for _ in $(seq 30); do GPID=$(pgrep -f -i '^([a-z]:\\.*)?cstorm\.exe' | head -1 || true); [ -n "$GPID" ] && break; pause 1; done
+  GPID=""; for _ in $(seq 30); do GPID=$(bash "$CRATE/tools/prefix-pids.sh" '^([a-z]:\\.*)?cstorm\.exe' | head -1 || true); [ -n "$GPID" ] && break; pause 1; done
   wait_for 30 bash -c "xdotool search --onlyvisible --pid '${GPID:-0}' >/dev/null 2>&1"
   GWIN=$(xdotool search --onlyvisible --pid "${GPID:-0}" 2>/dev/null | head -1 || true)
 }

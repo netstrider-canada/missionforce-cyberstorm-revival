@@ -1769,6 +1769,11 @@ pub fn csfit_bytes() -> Result<(Vec<u8>, &'static str)> {
             candidates.push(up.join("csfit").join(cave::DLL_NAME));
         }
     }
+    // Host tests only (never the Windows launcher): newer cargo builds test programs deep under
+    // target/<profile>/build/, out of reach of the walk above, so also look in this crate's own
+    // target/csfit/, where tools/build-csfit.sh leaves the DLL.
+    #[cfg(not(windows))]
+    candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("csfit").join(cave::DLL_NAME));
     for p in candidates {
         if p.is_file() {
             let b = read_file(&p)?;

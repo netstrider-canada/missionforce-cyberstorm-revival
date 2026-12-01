@@ -208,7 +208,7 @@ mod tests {
         for w in spans.windows(2) {
             assert!(w[0].1 <= w[1].0, "{} overlaps {}", w[0].2, w[1].2);
         }
-        for id in ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8"] {
+        for id in ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8", "M1"] {
             assert!(t.patch.iter().any(|p| p.id == id && !p.optional), "{id} is always applied");
         }
     }
@@ -319,6 +319,28 @@ mod tests {
         }
         let gd = load(tables::CWARSDLL_GOG_1_1_EN).unwrap();
         assert!(gd.patch.iter().any(|p| p.id == "G2" && p.keep_relocs));
+    }
+
+    /// M1 (design leg 17) in every executable table: always applied, 40 bytes, the original is the
+    /// manual viewer's command text and its four zero bytes, and the new text is `explorer`, a
+    /// space and exactly Revival's manual address, ending in a zero byte, so a change of address
+    /// cannot leave the game pointing at the old one.
+    #[test]
+    fn m1_opens_the_same_manual_address_as_revival_in_every_edition() {
+        let mut want = format!("explorer {}", crate::credits::MANUAL_URL).into_bytes();
+        want.push(0);
+        let mut orig = b"%sMANUAL\\MVIEWER2 -i %s METALSTO.MVB".to_vec();
+        orig.extend_from_slice(&[0; 4]);
+        for (name, text) in tables::EXE {
+            let t = load(text).unwrap();
+            let p = t.patch.iter().find(|p| p.id == "M1").unwrap_or_else(|| panic!("{name}: no M1"));
+            assert!(!p.optional, "{name}");
+            let (o, n) = (hex_bytes(&p.original).unwrap(), hex_bytes(&p.new).unwrap());
+            assert_eq!((o.len(), n.len()), (40, 40), "{name}");
+            assert_eq!(o, orig, "{name}: original");
+            assert_eq!(n, want, "{name}: new");
+            assert!(!n.contains(&b'%'), "{name}: no format fields");
+        }
     }
 
     /// P6's two short jumps land where the design says: `jc` on the saturating MOV, `jns` past

@@ -224,7 +224,7 @@ fn exe_patch_selection() {
         table.patch.iter().filter(|p| exe_patch_selected(p, o)).map(|p| p.id.clone()).collect()
     };
     let mut o = GameOptions::from(&Settings::default());
-    let always = ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8"];
+    let always = ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8", "M1"];
     let with = |first: &[&str]| -> Vec<String> { first.iter().chain(always.iter()).map(|s| s.to_string()).collect() };
     assert_eq!(ids(&o), with(&["P1", "P3", "P5"]));
     o.colour_cycling_fix = false;
@@ -710,9 +710,9 @@ fn folder_hashes(dir: &Path) -> Vec<(String, String)> {
 }
 
 /// The patched executable for each look (sharp, smoothed) with the default options (P1, P3, P5,
-/// P6, P7, P8 and the cave with the CSFIT.DLL import), built exactly as step 8 builds it, must
-/// hash to the reference recorded on 2026-11-25 (leg 14: fit zoom through CSFIT.DLL; the 0.1.0
-/// references were for scales 1, 2 and 3). A change here means the table or the cave changed:
+/// P6, P7, P8, M1 and the cave with the CSFIT.DLL import), built exactly as step 8 builds it, must
+/// hash to the reference recorded on 2026-11-27 (leg 17: M1, Help > Contents opens the web manual;
+/// before it, leg 14's fit zoom of 2026-11-25; the 0.1.0 references were for scales 1, 2 and 3). A change here means the table or the cave changed:
 /// update on purpose. The 1.00 DLL with D1 and D2 is pinned the same way.
 #[test]
 #[ignore = "needs CYBERSTORM_PRISTINE pointing at a copy of the disc"]
@@ -724,7 +724,7 @@ fn reference_exe_hashes() {
     let table = patch::load(patch::tables::CSTORM_1_00A_EN).unwrap();
     let o = GameOptions::from(&Settings::default());
     let select = |p: &patch::Patch| exe_patch_selected(p, &o);
-    let reference = [(false, "89f58221188c1fc06492c91a55166cfe27ff802497d7ee9518c92ed945b1282f"), (true, "cec1d7721c6481d5cb84f9c3163ea8e19a6e76191f0058a6468005890213c576")];
+    let reference = [(false, "9bbeb5e9fe2e4b90b0d0cd498487af6208350199883632b859cfe14d73d9041c"), (true, "cf24e170a8db7c651c80ce30def69ffe68e2f56918c3a9aba90d541255d21b4c")];
     let map = cave::EngineMap::from_table(&table).unwrap();
     for (smooth, want) in reference {
         let mut b = pristine.clone();
@@ -1123,18 +1123,18 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
             std::fs::write(f, &p.bytes).unwrap();
         }
     }
-    // Reference builds recorded on 2026-11-25 (leg 14: fit zoom through CSFIT.DLL), for the sharp
+    // Reference builds recorded on 2026-11-27 (leg 17: M1 added to leg 14's fit zoom), for the sharp
     // (false) and smoothed (true) looks. A change here means a table or the cave changed: update
     // on purpose.
     let reference: &[(&str, Music, bool, &str)] = &[
-        ("1.10a-en", Music::Tracks, false, "c6dbdd004e71774517431c678993b9dcaf80d21ab5be23ce0755064967a0fb22"),
-        ("1.10a-en", Music::Tracks, true, "81be7c4b98876e45a7960216831ecd5a75accd6f8740f2544b341396715ed4bf"),
-        ("1.10a-en", Music::Off, false, "3343416555614e73b2b27829b867e839d93c4c7cece15958be7488cf832220c1"),
-        ("1.10a-en", Music::Off, true, "83078cda00510bda8b15a5b0b7aa8141b149047b6b95e512dad80abecff38f09"),
-        ("gog-1.1-en", Music::Tracks, false, "9ef41fe3fdd2300e687770f71f5fe1d1ca9a4607a60d6929440541d9a6d8b860"),
-        ("gog-1.1-en", Music::Tracks, true, "d6f78a3ccb88d05a0c6362eedd78631a8c605b69aab188a1054243fe8b34930a"),
-        ("gog-1.1-en", Music::Off, false, "792db29f382e4b3f13930d35e0468b60db0957797e193322e402641f9914db41"),
-        ("gog-1.1-en", Music::Off, true, "876178eb39dc6859f847dafbb1cbf41aadcb5edece55b5adca5797864eafc262"),
+        ("1.10a-en", Music::Tracks, false, "3f56b5707cc44bcc7032621e9b42baafcf9688de5957eaff93af0847bfc4e39d"),
+        ("1.10a-en", Music::Tracks, true, "37d891ad6b0eb7e608fe1bda1417f86db6299716bc5506dee3f087776beca467"),
+        ("1.10a-en", Music::Off, false, "ed67fce411f1488b9601cf548179f5bf85cca4b69010049623b66fb00b18e38f"),
+        ("1.10a-en", Music::Off, true, "8d0896e533010e527b947b5923b36f5930a6479ff2e0518e4b901fe5e3427e2b"),
+        ("gog-1.1-en", Music::Tracks, false, "02a0fe3f4d3df69996d62fba082bbd81eddadd7daa1d361e691feb8f582d478a"),
+        ("gog-1.1-en", Music::Tracks, true, "dd427fc76ed3474233b9dda9aa0773351e2dbcc57a32eb594fab7d2fb3f80471"),
+        ("gog-1.1-en", Music::Off, false, "f9f0ff4d9db471cf16c9abcb107c64e5f3beb5705f95366a04a47cef7720db1d"),
+        ("gog-1.1-en", Music::Off, true, "9a1f4831fc48dde083d1e0c4788d4cbefaf85358a11249ff1a67e0b5d6748140"),
     ];
     // Both DLL builds are the same file: GOG's with G2, D1 and D2 is 1.10's with D1 and D2
     // (recorded 2026-11-27, leg 15: D2, the crash when Save or Open is pressed).

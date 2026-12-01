@@ -35,6 +35,10 @@
 # Saving and loading through the game's own Save As and Open windows, with the Windows fault forced
 # in a copy of CWARSDLL.DLL and a control that must crash without patch D2 (SAVE_UPDATE=1 for
 # Sierra's 1.1 update, SAVE_GOG=<folder> for GOG): tools/save-test.sh.
+# Every window the game's menu bar opens: About, Prefs (pages, OK, Cancel), the Save window's
+# Cancel, replace, New Folder and change folder, Save and Load Herc Configuration, with the Windows
+# fault forced and a control, and what Help > Contents and Get Help do (DIALOGS_UPDATE=1,
+# DIALOGS_GOG=<folder>): tools/dialogs-test.sh. Shared steps for both: tools/lane-lib.sh.
 # Screenshots for a UI review of Install's last page, Welcome with an offer and Settings at one
 # display scale (run at 96 and 144): tools/review-shots.sh.
 # Never edit a lane test while a full run is executing it: bash reads a script as it goes.

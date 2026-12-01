@@ -116,7 +116,7 @@ echo "== 4. Play starts the real game"
 mark
 keys "$WELCOME" alt+p
 wait_for 30 bash -c "cat '$DATA'/logs/*.log | tail -n +$((M + 1)) | grep -q 'game started'" && ok "the log says the game started" || bad "no 'game started' line"
-gpid=""; for _ in $(seq 30); do gpid=$(pgrep -f -i 'CSTORM\.exe' | head -1 || true); [ -n "$gpid" ] && break; pause 1; done
+gpid=""; for _ in $(seq 30); do gpid=$(bash "$CRATE/tools/prefix-pids.sh" 'CSTORM\.exe' | head -1 || true); [ -n "$gpid" ] && break; pause 1; done
 gwin=""; [ -n "$gpid" ] && for _ in $(seq 30); do gwin=$(xdotool search --onlyvisible --pid "$gpid" 2>/dev/null | head -1 || true); [ -n "$gwin" ] && break; pause 1; done
 [ -n "$gwin" ] && ok "the game's window is up" || bad "no game window (process ${gpid:-none})"
 pause 15

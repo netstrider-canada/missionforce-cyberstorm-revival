@@ -115,7 +115,7 @@ echo "== 5. Remove, keeping saved games"
 if [ -n "${INSTALL_EXE:-}" ]; then
   # Quit the earlier build and start the current one, as a player updating Revival would.
   keys "$WELCOME" alt+q
-  wait_for 30 bash -c '! pgrep -f -i "^([a-z]:\\\\.*)?CyberStormRevival\\.exe" >/dev/null' || true
+  wait_for 30 bash -c '! bash "$0" "^([a-z]:\\\\.*)?CyberStormRevival\\.exe" >/dev/null' "$CRATE/tools/prefix-pids.sh" || true
   wineserver -w 2>/dev/null || true
   bash "$CRATE/tools/wine-lane.sh" start </dev/null >/dev/null 2>&1
   wait_for 60 xdotool search --name "^$WELCOME\$" && ok "the current build started over the earlier install" || bad "the current build did not start"
@@ -127,7 +127,7 @@ import -window root "$SHOTS/remove-dialog.png"
 keys "Uninstall CyberStorm" alt+u
 pause 3; import -window root "$SHOTS/remove-done.png"
 xdotool key Return
-wait_for 30 bash -c '! pgrep -f -i "^([a-z]:\\\\.*)?CyberStormRevival\\.exe" >/dev/null' && ok "Revival quit after Remove" || bad "Revival still running"
+wait_for 30 bash -c '! bash "$0" "^([a-z]:\\\\.*)?CyberStormRevival\\.exe" >/dev/null' "$CRATE/tools/prefix-pids.sh" && ok "Revival quit after Remove" || bad "Revival still running"
 wineserver -w 2>/dev/null || true
 
 echo "== 6. snapshot after, compared with before"

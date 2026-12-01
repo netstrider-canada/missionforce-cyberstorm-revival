@@ -112,8 +112,8 @@ original byte first: site A (`CALL caveA; JMP 004726a9` + NOPs over 43 bytes at 
 `CALL cave` + NOP sites B 004728ef (8), E1 00471b61 (10), E2 00471b72 (10), H1 00470bad (7), H2
 00470c0f (7), and `CALL [slot]` sites C 0047afde (6, `fit_blit`), V1 0046f85a and V2 0046f67a
 (7 each, `fit_movie`) (1.00 addresses; each edition's table names its own). Relocation entries
-inside all nine are neutralised. The fixed patches P6, P7 and P8 (the mouse mapping) live in the
-table and are applied before the cave.
+inside all nine are neutralised. The fixed patches P6, P7, P8 (the mouse mapping) and M1 (Help >
+Contents opens the web manual, leg 17) live in the table and are applied before the cave.
 
 ```rust
 pub fn apply(bytes: &mut Vec<u8>, smooth: bool, map: &EngineMap) -> Result<()>;

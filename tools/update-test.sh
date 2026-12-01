@@ -94,10 +94,10 @@ install() {
 }
 
 # The pinned builds, sharp with the default options (1.00: tests/install_pure.rs; all three recorded
-# 2026-11-25 from lane installs with leg 14, the fit zoom).
-EXE_110_F1="c6dbdd004e71774517431c678993b9dcaf80d21ab5be23ce0755064967a0fb22"
-EXE_100_F1="89f58221188c1fc06492c91a55166cfe27ff802497d7ee9518c92ed945b1282f"
-EXE_GOG_F1="9ef41fe3fdd2300e687770f71f5fe1d1ca9a4607a60d6929440541d9a6d8b860"
+# 2026-11-27 by the unit tests with leg 17's M1 on leg 14's fit zoom).
+EXE_110_F1="3f56b5707cc44bcc7032621e9b42baafcf9688de5957eaff93af0847bfc4e39d"
+EXE_100_F1="9bbeb5e9fe2e4b90b0d0cd498487af6208350199883632b859cfe14d73d9041c"
+EXE_GOG_F1="02a0fe3f4d3df69996d62fba082bbd81eddadd7daa1d361e691feb8f582d478a"
 UPDATE_SHA="31535714508f04002fe8f8d0268fb6f17483f2aa723ade34a8caff9b48ad2c30"
 
 echo "== 0. set-up"
@@ -175,7 +175,7 @@ echo "== 6. Remove, keeping saved games"
 keys "$WELCOME" alt+u
 keys "Uninstall CyberStorm" alt+u
 pause 3; xdotool key Return
-wait_for 30 bash -c '! pgrep -f -i "^([a-z]:\\\\.*)?CyberStormRevival\\.exe" >/dev/null' || bad "Revival still running"
+wait_for 30 bash -c '! bash "$0" "^([a-z]:\\\\.*)?CyberStormRevival\\.exe" >/dev/null' "$CRATE/tools/prefix-pids.sh" || bad "Revival still running"
 wineserver -w 2>/dev/null || true
 [ ! -e "$C/Games" ] && ok "the install is gone" || bad "C:\\Games is still there"
 [ ! -e "$U/AppData/Local/CyberStormRevival" ] && ok "Revival's data folder and the download are gone" || bad "data folder left: $(ls -R "$U/AppData/Local/CyberStormRevival" | head)"
