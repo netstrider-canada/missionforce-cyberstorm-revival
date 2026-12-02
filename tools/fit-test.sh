@@ -7,6 +7,10 @@
 #        DISPLAY=:96 FIT_UPDATE=1 tools/fit-test.sh          check 6 with Sierra's 1.1 update: checks 1
 #                                                            and 3's first resize (downloads the update)
 #        DISPLAY=:96 FIT_GOG=<GOG folder> tools/fit-test.sh  check 6 with a GOG copy: the same two
+#        DISPLAY=:96 FIT_ONLY=2 tools/fit-test.sh            the install, then check 2 alone (from the
+#                                                            disc; e.g. LAUNCHER=<0.2.1 exe> for the
+#                                                            bar and column checks' negative control;
+#                                                            FIT_SIZES="1080x1920" limits its sizes)
 #   Needs the lane prefix from `tools/wine-lane.sh setup` (disc on D:), Wine's own desktop OFF
 #   (`tools/wine-lane.sh desktop off`), a 1920 x 1080 virtual screen with a window manager on
 #   $DISPLAY (Xvfb plus openbox), Xvfb and openbox for the other screen sizes, xdotool, wmctrl,
@@ -36,9 +40,14 @@
 #   5. Smoothed: the main menu at full screen has the same box as sharp and more distinct colours in
 #      its text; a click lands.
 #   7. A movie during a resize in window mode: the intro follows the fitted rectangle.
-#   2. Full screen at 1366 x 768, 2560 x 1440, 3840 x 2160 and 5120 x 1440, each on its own Xvfb
-#      (display :90 and up, started and stopped by this script): the main menu's size and one
-#      click, and the battle fills the client.
+#   2. Full screen at 1366 x 768, 2560 x 1440, 3840 x 2160, 5120 x 1440 and 1080 x 1920, each on
+#      its own Xvfb (display :90 and up, started and stopped by this script): the main menu's size
+#      and one click, the battle fills the client, and its bottom control bar reaches the
+#      picture's right edge within 4 pixels (design leg 18: at 5120 x 1440 the 0.2.1 build fails
+#      this, its bar ending about 530 pixels short); on the tall screen (1080 x 1920, a buffer
+#      taller than the left column's 1023 rows) the left column also reaches the picture's
+#      bottom within 4 pixels (design leg 18 D7: the 0.2.1 build fails this, its column ending
+#      about 130 pixels short).
 #   6. FIT_UPDATE=1 or FIT_GOG: checks 1 and 3's first resize on that edition only.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
 # Never edit this script while a run is executing it: bash reads a script as it goes.
@@ -53,6 +62,8 @@ WELCOME="MissionForce: CyberStorm Revival [0-9]+\\.[0-9]+\\.[0-9]+"; INSTALL="In
 SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-fit-test}
 M="python3 -I $CRATE/tools/fit-measure.py"
 SOURCE=disc; [ "${FIT_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${FIT_GOG:-}" ] && SOURCE=gog
+ONLY=${FIT_ONLY:-}; [ -z "$ONLY" ] || [ "$ONLY" = 2 ] || { echo "FIT_ONLY takes 2 (check 2 alone)"; exit 2; }
+[ -z "$ONLY" ] || [ "$SOURCE" = disc ] || { echo "FIT_ONLY=2 runs from the disc only"; exit 2; }
 TOL=4
 work=$(mktemp -d)
 XPIDS=()
@@ -119,9 +130,11 @@ fit640() { read -r DX DY DW DH _ < <($M place "$CW" "$CH" 640 480); BW=640; BH=4
 at() { echo $((CX + DX + (2 * $1 + 1) * DW / (2 * BW))) $((CY + DY + (2 * $2 + 1) * DH / (2 * BH))); }
 clickb() { local x y; read -r x y < <(at "$1" "$2"); click "$x" "$y"; }
 # menu_ok NAME WHAT: the main menu's fixed art in shot NAME is where the current placement puts it.
+# Only the client down to the picture's bottom is measured: on a tall screen the game writes its
+# hint line (e.g. "See another animation") in the black under the centred picture.
 menu_ok() {
   local pl pr pt bl bb el er et ebl ebb
-  read -r pl pr pt bl bb < <($M menu "$(S "$1")" "$CX" "$CY" "$CW" "$CH")
+  read -r pl pr pt bl bb < <($M menu "$(S "$1")" "$CX" "$CY" "$CW" $((DY + DH)))
   read -r el er et ebl ebb < <($M expect "$DX" "$DY" "$DW" "$DH")
   MENU="$pl $pr $pt $bl $bb"
   if near "$pl" "$el" && near "$pr" "$er" && near "$pt" "$et" && near "$bl" "$ebl" && near "$bb" "$ebb"; then
@@ -146,6 +159,28 @@ fills() {
     ok "$2: the battle fills the ${CW} x ${CH} client (bars $FX0, $((CW - 1 - FX1)), $FY0; hint line $HINT rows)"
   else
     bad "$2: the battle has bars: left $FX0, right $((CW - 1 - FX1)), top $FY0, under it $HINT rows; $(S "$1")"
+  fi
+}
+# bar_reaches NAME WHAT: the battle's bottom bar in shot NAME runs to the picture's right edge
+# (within TOL); uses FX0 FX1 FY0 FY1 and HINT from fills/battle, and the client's buffer rows from
+# core_size (design leg 18).
+bar_reaches() {
+  local bbh; read -r _ bbh < <($M size "$CW" $((CH - HINT)))
+  local be; be=$($M barend "$(S "$1")" $((CX + FX0)) $((CY + FY0)) $((FX1 + 1 - FX0)) $((FY1 + 1 - FY0)) "$bbh")
+  if [ "$be" -ge 0 ] && [ $((FX1 - FX0 - be)) -le "$TOL" ]; then
+    ok "$2: the bottom bar reaches the picture's right edge (last lit column $((FX0 + be)), edge $FX1)"
+  else
+    bad "$2: the bottom bar ends at column $((FX0 + be)), $((FX1 - FX0 - be)) pixels short of the picture's right edge $FX1; $(S "$1")"
+  fi
+}
+# col_reaches NAME WHAT: the battle's left column in shot NAME runs to the picture's bottom (within
+# TOL); uses FX0 FX1 FY0 FY1 from fills/battle (design leg 18 D7, a tall battle only).
+col_reaches() {
+  local ce; ce=$($M colend "$(S "$1")" $((CX + FX0)) $((CY + FY0)) $((FX1 + 1 - FX0)) $((FY1 + 1 - FY0)))
+  if [ "$ce" -ge 0 ] && [ $((FY1 - FY0 - ce)) -le "$TOL" ]; then
+    ok "$2: the left column reaches the picture's bottom (last lit row $((FY0 + ce)), bottom $FY1)"
+  else
+    bad "$2: the left column ends at row $((FY0 + ce)), $((FY1 - FY0 - ce)) pixels short of the picture's bottom $FY1; $(S "$1")"
   fi
 }
 # start_battle PREFIX: from the main menu, Single Player, Quick Encounter, Begin Play, then Enter
@@ -199,6 +234,7 @@ restart
 
 echo "== 1. install; full screen 1920 x 1080, sharp"
 install_game
+if [ -z "$ONLY" ]; then   # FIT_ONLY=2 goes from the install straight to check 2
 grep -q '^fullscreen = true' "$TOML" && grep -q '^smooth = false' "$TOML" && ok "the defaults are full screen, sharp" || bad "the defaults are not full screen, sharp"
 play
 # The intro: the box of three shots (a movie frame can be dark at an edge).
@@ -293,8 +329,10 @@ if [ "$SOURCE" = disc ]; then
     fit640; clickb 307 458; pause 25; xdotool key Return; pause 10; geom win-battle3; fills win-battle3 "the next battle at ${CW} x ${CH}"
   fi
 fi
+fi   # the end of checks 1 and 3 (skipped by FIT_ONLY=2)
 
 if [ "$SOURCE" = disc ]; then
+  if [ -z "$ONLY" ]; then
   echo "== 4. exact enlargement at 1280 x 960"
   restart; play; pause 55
   geom e0; xdotool windowsize "$GWIN" 640 $((480 + CY - WY)); pause 4; geom ref640
@@ -332,11 +370,12 @@ if [ "$SOURCE" = disc ]; then
   near "$ix0" "$DX" && near "$iy0" "$DY" && near "$((ix1 + 1))" "$((DX + DW))" && near "$((iy1 + 1))" "$((DY + DH))" \
     && ok "the intro followed the resize: ($ix0, $iy0)..($ix1, $iy1), the fitted ${DW} x ${DH} at ($DX, $DY)" \
     || bad "the intro after the resize is ($ix0, $iy0)..($ix1, $iy1), expected ${DW} x ${DH} at ($DX, $DY); $(S mov-b)"
+  fi   # the end of checks 4, 5 and 7 (skipped by FIT_ONLY=2)
 
   echo "== 2. full screen on other screens"
   restart; settings alt+f; stop
   d=90
-  for size in 1366x768 2560x1440 3840x2160 5120x1440; do
+  for size in ${FIT_SIZES:-1366x768 2560x1440 3840x2160 5120x1440 1080x1920}; do
     while [ -e "/tmp/.X11-unix/X$d" ]; do d=$((d + 1)); done
     Xvfb ":$d" -screen 0 "${size}x24" -nolisten tcp >/dev/null 2>&1 & xp=$!; XPIDS+=("$xp"); pause 2
     DISPLAY=":$d" setsid openbox >/dev/null 2>&1 & op=$!; XPIDS+=("$op"); pause 2
@@ -345,7 +384,8 @@ if [ "$SOURCE" = disc ]; then
       restart; play; pause 55; geom "s$size-menu"; fit640; menu_ok "s$size-menu" "$size"
       start_battle "s$size"
       left_changed "s$size-menu0" "s$size-single" && ok "$size: a click on Single Player landed" || bad "$size: the click did nothing; $(S "s$size-single")"
-      geom "s$size-battle"; fills "s$size-battle" "$size"
+      geom "s$size-battle"; fills "s$size-battle" "$size"; bar_reaches "s$size-battle" "$size"
+      [ "${size#*x}" -gt "${size%x*}" ] && col_reaches "s$size-battle" "$size"
       stop
       exit $fail
     ) || fail=1

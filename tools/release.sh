@@ -84,7 +84,8 @@ fi
 # 2026-11-18: rtptool vendored at kr4uzi/rtptool 07f230b60602d9c35ac6f12e6c2b98f2b8d4bccd (MIT), library only.
 EXPECTED_WINMX_SHA256="1834583ca73a6d5aab6e0e1a56497cff8118c2c8e7fe066208178bce2ee21bc5"
 # 2026-11-25: CSFIT.DLL (design leg 14) from csfit/ at its first build, mingw-w64 13.
-EXPECTED_CSFIT_SHA256="544e3614060f5717d51a2b50990c96b4b3988407c836cef137bc9b2955122486"
+# 2026-12-02: CSFIT.DLL rebuilt with design leg 18 (the wide bar and tall column fixes), mingw-w64 13; same hash on a second build.
+EXPECTED_CSFIT_SHA256="f46c389f75a05e0176513f824d2c9874d57ccd02fa6a1359fea5bcd3d0920227"
 
 ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [ -n "$ver" ] || { echo "no version in Cargo.toml"; exit 2; }

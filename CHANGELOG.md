@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-02
+
+### Fixed
+
+- On very wide screens (such as 5120 x 1440), the bar along the bottom of the battle screen now reaches the right edge. It used to stop short and leave a black block.
+- On tall, portrait screens (such as 1080 x 1920), the left column of the battle screen now reaches the bottom. It used to stop short and leave a black block.
+
 ## [0.2.1] - 2026-12-01
 
 ### Fixed

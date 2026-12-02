@@ -6,8 +6,10 @@
  *
  * The DLL decides the battle buffer's size and where the picture is drawn, scales the dirty
  * part of the game's 8-bit buffer into a 32-bit picture of its own (sharp or smoothed, the
- * arithmetic in csfit_core.c) and copies it to the window, places the right-click menu and
- * moves the movie frame. It reads and writes the game's variables only through the addresses
+ * arithmetic in csfit_core.c, which also continues the battle's bottom bar past the game's last
+ * column on a wide buffer and ends a tall battle's left column at the buffer's bottom: design leg
+ * 18) and copies it to the window, places the right-click
+ * menu and moves the movie frame. It reads and writes the game's variables only through the addresses
  * in the table the launcher writes at offset 0x100 of the executable's `.lnch` section (D4);
  * with no table every export passes straight through to what the game did before.
  *
@@ -232,10 +234,31 @@ static BOOL stretch_whole(const fit_table *t, HDC dst, HDC src)
                       *var(t->buf_w), *var(t->buf_h), SRCCOPY);
 }
 
+/* Render the source rectangle (sx, sy, w, h) into the picture with the chosen look and copy the
+ * destination range it wrote to the window at the draw origin. */
+static void render_and_copy(const fit_table *t, HDC dst, const uint8_t *row0, int32_t stride,
+                            int32_t bw, int32_t bh, int32_t dw, int32_t dh,
+                            int32_t sx, int32_t sy, int32_t w, int32_t h)
+{
+    core_rect r;
+    int drew;
+    if (t->flags & FLAG_SMOOTH)
+        drew = core_render_bilinear(row0, stride, bw, bh, g_pal, g_bits, dw, dh, sx, sy, w, h, &r, g_scratch);
+    else
+        drew = core_render_nearest(row0, stride, bw, bh, g_pal, g_bits, dw, dh, sx, sy, w, h, &r);
+    if (drew)
+        BitBlt(dst, *var(t->draw_x) + r.x, *var(t->draw_y) + r.y, r.w, r.h, g_mem_dc, r.x, r.y, SRCCOPY);
+}
+
 /*
  * fit_blit - site C, in place of the game's copy blitter: unscaled, the game's own blitter with
  * the same arguments; scaled, the dirty rectangle (sx, sy, w, h) of the buffer rendered with
- * the chosen look into the picture and copied to the window at the draw origin.
+ * the chosen look into the picture and copied to the window at the draw origin. When that
+ * rectangle touches the bar's hatch band on a buffer wider than the bar, the bar rows it covers
+ * are rendered again out to the buffer's right edge (design leg 18, D4), so the bar's
+ * continuation redraws whenever its source does. When it touches the left column from the
+ * column's end piece down on a buffer taller than the column, that whole region is rendered
+ * again too (design leg 18, D7), so the moved end piece and the plain rows follow it.
  */
 BOOL WINAPI fit_blit(HDC dst, int dx, int dy, int w, int h, HDC src, int sx, int sy)
 {
@@ -246,9 +269,7 @@ BOOL WINAPI fit_blit(HDC dst, int dx, int dy, int w, int h, HDC src, int sx, int
     UINT n, i;
     int32_t bw, bh, dw, dh;
     const uint8_t *row0;
-    int32_t stride;
-    core_rect r;
-    int drew;
+    int32_t stride, ex, ey, ew, eh;
     if (!t)
         return BitBlt(dst, dx, dy, w, h, src, sx, sy, SRCCOPY);
     size_window_once(dst);
@@ -278,13 +299,13 @@ BOOL WINAPI fit_blit(HDC dst, int dx, int dy, int w, int h, HDC src, int sx, int
         stride = ds.dsBm.bmWidthBytes;
     }
     GdiFlush();
-    if (table()->flags & FLAG_SMOOTH)
-        drew = core_render_bilinear(row0, stride, bw, bh, g_pal, g_bits, dw, dh, sx, sy, w, h, &r, g_scratch);
-    else
-        drew = core_render_nearest(row0, stride, bw, bh, g_pal, g_bits, dw, dh, sx, sy, w, h, &r);
-    if (!drew)
-        return TRUE;
-    BitBlt(dst, *var(t->draw_x) + r.x, *var(t->draw_y) + r.y, r.w, r.h, g_mem_dc, r.x, r.y, SRCCOPY);
+    render_and_copy(t, dst, row0, stride, bw, bh, dw, dh, sx, sy, w, h);
+    if (core_bar_dirty(bw, bh, sx, sy, w, h, &ex, &ey, &ew, &eh))
+        render_and_copy(t, dst, row0, stride, bw, bh, dw, dh, ex, ey, ew, eh);
+    /* A tall battle's left column end (leg 18 D7): the moved end piece and the plain rows follow
+     * any change from the piece's first row down. */
+    if (core_col_dirty(bw, bh, sx, sy, w, h, &ex, &ey, &ew, &eh))
+        render_and_copy(t, dst, row0, stride, bw, bh, dw, dh, ex, ey, ew, eh);
     return TRUE;
 }
 

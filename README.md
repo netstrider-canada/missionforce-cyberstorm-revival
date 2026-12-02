@@ -10,6 +10,15 @@
 
 It is one file you run from any folder, with nothing else to install.
 
+![A battle on a 3440x1440 ultrawide screen with Bigger battlefield on](docs/images/battle-ultrawide-3440x1440.png)
+*A battle on a 3440x1440 ultrawide screen with Bigger battlefield on*
+
+![The main menu on a 4K screen with the smooth filter on](docs/images/main-menu-4k-smooth.png)
+*The main menu on a 4K screen with the smooth filter on*
+
+![The Revival launcher](docs/images/launcher.png)
+*The Revival launcher*
+
 ## Getting started
 
 You must meet these requirements: 
@@ -86,6 +95,8 @@ Every change is listed in [CHANGELOG.md](CHANGELOG.md), and commit messages foll
 
 Please raise an issue on [GitHub](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/issues) if you have any problems and I'll take a look. Report a problem inside Revival prepares the issue for you, with a zip of the logs to attach.
 
+Revival is also on Mod DB: https://www.moddb.com/mods/missionforce-cyberstorm-revival
+
 ## Credits and licensing
 
 MissionForce: CyberStorm is by Dynamix and Sierra On-Line; the game is theirs and is not included here.
@@ -101,5 +112,7 @@ Revival builds on the work of others:
 - The [Internet Archive](https://archive.org/details/CSTORM11_EXE), which keeps Sierra's 1.1 update file available. Revival downloads it from there only when you ask for the update.
 - The icon is [Missile mech](https://game-icons.net/1x1/lorc/missile-mech.html) by Lorc from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured green on a dark tile. The banner on the main screen is [Space Backgrounds 3](https://opengameart.org/content/space-backgrounds-3) by Rawdanitsu, released under CC0, darkened and tinted green. [`tools/make-art.sh`](tools/make-art.sh) builds both from [`resources/art/`](resources/art/).
 - The [GOG forum](https://www.gog.com/forum/missionforce_cyberstorm/screen_resolution_options) and [DxWnd](https://sourceforge.net/projects/dxwnd/) communities, and the [CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum), for the resolution behaviour and the game's own help text. Game manual opens the Museum's [web copy of the manual](https://www.corgo.org/cs-help/).
+
+Made with AI, under my direction. If you would rather use a patch made without AI, RBXIT is the one to get.
 
 Revival is released under the MIT licence; see [LICENSE](LICENSE). The same credits and every licence in full are on Revival's Credits screen and in `CREDITS-AND-LICENCES.txt` in the download.

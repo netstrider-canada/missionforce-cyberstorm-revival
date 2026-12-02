@@ -2,7 +2,12 @@
  * test_core.c - host unit tests of csfit_core.c (design leg 14, D8 "Host unit tests of the
  * core"). Built and run by tools/csfit-test.sh with the host gcc; prints one line per check and
  * exits non-zero when any fails. Expected sizes are written out by hand from the D2 formulas
- * (the working is in the comment beside each).
+ * (the working is in the comment beside each). The battle bar's continuation (design leg 18, D5)
+ * is tested by the checks named "bar: ..."; tools/csfit-test.sh also builds this file with
+ * -DCSFIT_BAR_OFF as the negative control, where those checks, and only those, must fail. The
+ * tall battle's left column end (design leg 18, D7) is tested by the checks named "col: ...",
+ * with -DCSFIT_COL_OFF as their negative control in the same way. Every build defines CSFIT_TEST,
+ * so the tests can set the end piece's expected fingerprint to their generated buffer's.
  *
  * MIT licence, as the rest of MissionForce: CyberStorm Revival.
  */
@@ -283,6 +288,467 @@ static void test_map_640_to_1387(void)
     check(core_scale(5, 100, 0) == 5, "core_scale with no buffer size passes through");
 }
 
+/* The bar tests' buffer sizes: a 32:9 battle (1792 x 480, design leg 18 fact 9) drawn at the
+ * 5120 x 1440 client's 5116 x 1370, and a 21:9 one (1200 x 480) at 3440 x 1376. */
+#define BAR_BW 1792
+#define BAR_BH 480
+#define BAR_DW 5116
+#define BAR_DH 1370
+
+/* FNV-1a over the bytes of n 32-bit pixels: a fingerprint of a rendered picture. */
+static uint32_t fnv(const uint32_t *p, size_t n)
+{
+    uint32_t h = 2166136261u;
+    size_t i;
+    int k;
+    for (i = 0; i < n; i++)
+        for (k = 0; k < 4; k++) {
+            h ^= (p[i] >> (8 * k)) & 0xff;
+            h *= 16777619u;
+        }
+    return h;
+}
+
+/* A fixed, never-empty palette index for buffer offset i (1..255), the same on every run. */
+static uint8_t bar_gen(uint32_t i)
+{
+    uint32_t x = i * 2654435761u + 0x9e3779b9u;
+    x ^= x >> 15;
+    x *= 2246822519u;
+    x ^= x >> 13;
+    return (uint8_t)(1 + x % 255u);
+}
+
+/* The bar tests' palette: index 0 black, as the game's battle palette (leg 18 D1). */
+static void bar_palette(uint32_t pal[256])
+{
+    int i;
+    for (i = 0; i < 256; i++)
+        pal[i] = ((uint32_t)i * 2654435761u) & 0xffffff;
+    pal[CORE_BAR_EMPTY] = 0;
+}
+
+/* A bw x bh buffer of bar_gen indices; with `gap`, the columns from CORE_BAR_END on are the
+ * empty index on every row, as the game leaves them. */
+static uint8_t *bar_buffer(int32_t bw, int32_t bh, int gap)
+{
+    uint8_t *pix = malloc((size_t)bw * bh);
+    int32_t x, y;
+    for (y = 0; y < bh; y++)
+        for (x = 0; x < bw; x++)
+            pix[y * bw + x] = (gap && x >= CORE_BAR_END) ? CORE_BAR_EMPTY : bar_gen((uint32_t)(y * bw + x));
+    return pix;
+}
+
+/* core_bar_src at the band's edges, the wrap, the rows around the bar, a drawn pixel, a narrow
+ * buffer (leg 18 D5). */
+static void test_bar_src(void)
+{
+    const int32_t B0 = CORE_BAR_END - CORE_BAR_PERIOD; /* 1175, the band's first column */
+    check(core_bar_src(1606, 479, 1792, 480, 0) == B0, "bar: column 1606 on the last row samples the band's first column 1175");
+    check(core_bar_src(1606, 394, 1792, 480, 0) == B0, "bar: column 1606 on the first bar row (bh - 86) samples 1175");
+    check(core_bar_src(1606 + 430, 400, 5120, 480, 0) == 1605, "bar: column 2036 samples the band's last column 1605");
+    check(core_bar_src(1606 + 431, 400, 5120, 480, 0) == B0, "bar: column 2037 wraps to 1175 (P = 431)");
+    check(core_bar_src(1791, 400, 1792, 480, 0) == B0 + (1791 - 1606) % 431, "bar: the buffer's last column samples 1175 + 185");
+    check(core_bar_src(5119, 400, 5120, 480, 0) == B0 + (5119 - 1606) % 431, "bar: column 5119 of a 5120 buffer samples 1175 + 3513 mod 431");
+    check(core_bar_src(1605, 400, 1792, 480, 0) == 1605, "bar: the game's own last column 1605 is left alone");
+    check(core_bar_src(1606, 393, 1792, 480, 0) == 1606, "bar: the row above the bar (bh - 87) is left alone");
+    check(core_bar_src(1606, 480, 1792, 480, 0) == 1606, "bar: a row past the buffer is left alone");
+    check(core_bar_src(1700, 400, 1792, 480, 7) == 1700, "bar: a pixel the game drew (index 7) past column 1606 is left alone");
+    check(core_bar_src(1606, 400, 1606, 480, 0) == 1606, "bar: a buffer 1606 wide is untouched");
+    check(core_bar_src(1000, 400, 1200, 480, 0) == 1000, "bar: a 1200-wide buffer is untouched");
+    check(core_bar_src(1606, 1100, 1792, 1186, 0) == B0, "bar: the bar rows follow the buffer's height (bh 1186, row 1100)");
+    check(core_bar_src(1606, 1099, 1792, 1186, 0) == 1606, "bar: and the row above them is left alone (bh 1186, row 1099)");
+}
+
+/* core_bar_dirty must give (ex, ey, ew, eh), or nothing when `want` is 0. */
+static void bar_dirty_is(int32_t bw, int32_t bh, int32_t sx, int32_t sy, int32_t w, int32_t h,
+                         int want, int32_t ex, int32_t ey, int32_t ew, int32_t eh)
+{
+    int32_t a = -7, b = -7, c = -7, d = -7;
+    char what[160];
+    int r = core_bar_dirty(bw, bh, sx, sy, w, h, &a, &b, &c, &d);
+    snprintf(what, sizeof what, "bar: core_bar_dirty(%d, %d, %d, %d, %d, %d) = %d (%d, %d, %d, %d), expected %d (%d, %d, %d, %d)",
+             bw, bh, sx, sy, w, h, r, a, b, c, d, want, ex, ey, ew, eh);
+    if (want)
+        check(r == 1 && a == ex && b == ey && c == ew && d == eh, what);
+    else
+        check(r == 0 && a == -7 && b == -7 && c == -7 && d == -7, what);
+}
+
+/* D4: which dirty rectangles widen, and to what. */
+static void test_bar_dirty(void)
+{
+    /* The whole buffer: every bar row, columns 1606..1791. */
+    bar_dirty_is(1792, 480, 0, 0, 1792, 480, 1, 1606, 394, 186, 86);
+    /* A unit panel's rectangle (columns 157..633) does not reach the band: nothing extra. */
+    bar_dirty_is(1792, 480, 157, 394, 477, 86, 0, 0, 0, 0, 0);
+    /* The band's first and last columns, on part of the bar rows. */
+    bar_dirty_is(1792, 480, 1175, 400, 1, 10, 1, 1606, 400, 186, 10);
+    bar_dirty_is(1792, 480, 1605, 470, 1, 50, 1, 1606, 470, 186, 10);
+    /* One column left of the band, and wholly past it: nothing extra. */
+    bar_dirty_is(1792, 480, 1000, 394, 175, 86, 0, 0, 0, 0, 0);
+    bar_dirty_is(1792, 480, 1606, 394, 186, 86, 0, 0, 0, 0, 0);
+    /* Rows above the bar only, and a rectangle reaching down into it. */
+    bar_dirty_is(1792, 480, 1200, 0, 300, 394, 0, 0, 0, 0, 0);
+    bar_dirty_is(1792, 480, 1200, 300, 300, 100, 1, 1606, 394, 186, 6);
+    /* A buffer no wider than the bar, an empty rectangle, a rectangle off the buffer. */
+    bar_dirty_is(1606, 480, 0, 0, 1606, 480, 0, 0, 0, 0, 0);
+    bar_dirty_is(1200, 480, 0, 0, 1200, 480, 0, 0, 0, 0, 0);
+    bar_dirty_is(1792, 480, 1200, 400, 0, 10, 0, 0, 0, 0, 0);
+    bar_dirty_is(1792, 480, 1200, 480, 10, 10, 0, 0, 0, 0, 0);
+    /* A huge rectangle is clipped, not wrapped. */
+    bar_dirty_is(5120, 480, -5, -5, 0x7ffffff0, 0x7ffffff0, 1, 1606, 394, 3514, 86);
+}
+
+/* The renderers with the bar: unchanged where D2 does not apply, the gap filled where it does. */
+static void test_bar_render(void)
+{
+    /* FNV-1a of each renderer's output before leg 18 (csfit_core.c at commit 85f149b9, measured
+     * 2026-12-02): 1200 x 480 -> 3440 x 1376, and 1792 x 480 (no empty pixel) -> 5116 x 1370. */
+    static const uint32_t before[2][2] = { { 0x9e8b54c0u, 0x0fc8b1c9u }, { 0xa3be8f6au, 0x3c52769du } };
+    static const int32_t sizes[2][4] = { { 1200, 480, 3440, 1376 }, { BAR_BW, BAR_BH, BAR_DW, BAR_DH } };
+    renderer modes[2] = { nearest, core_render_bilinear };
+    const char *names[2] = { "sharp", "smoothed" };
+    uint32_t pal[256];
+    uint32_t *d = malloc(sizeof(uint32_t) * (size_t)BAR_DW * BAR_DH);
+    uint32_t *e = malloc(sizeof(uint32_t) * (size_t)BAR_DW * BAR_DH);
+    uint16_t *scratch = malloc(sizeof(uint16_t) * CORE_SCRATCH_PER_COL * (size_t)BAR_DW);
+    char what[160];
+    int s, m;
+    core_rect r;
+    bar_palette(pal);
+    /* Byte-identical to before: a 1200-wide buffer, and a 1792-wide one the game drew everywhere. */
+    {
+        uint32_t pal_old[256];
+        int i;
+        for (i = 0; i < 256; i++)
+            pal_old[i] = ((uint32_t)i * 2654435761u) & 0xffffff;
+        for (s = 0; s < 2; s++) {
+            int32_t bw = sizes[s][0], bh = sizes[s][1], dw = sizes[s][2], dh = sizes[s][3];
+            uint8_t *pix = bar_buffer(bw, bh, 0);
+            for (m = 0; m < 2; m++) {
+                modes[m](pix, bw, bw, bh, pal_old, d, dw, dh, 0, 0, bw, bh, &r, scratch);
+                snprintf(what, sizeof what, "bar: %s, %d x %d -> %d x %d is byte-identical to before leg 18", names[m], bw, bh, dw, dh);
+                check(fnv(d, (size_t)dw * dh) == before[s][m], what);
+            }
+            free(pix);
+        }
+    }
+    /* The gap: 1792 x 480 with the empty index from column 1606 on, on every row. */
+    {
+        uint8_t *pix = bar_buffer(BAR_BW, BAR_BH, 1);
+        uint8_t *filled = bar_buffer(BAR_BW, BAR_BH, 1);
+        int32_t x, y, X, Y, bad_fill = 0, bad_above = 0;
+        /* The same buffer with the continuation written into it by hand: bar rows only. */
+        for (y = BAR_BH - CORE_BAR_ROWS; y < BAR_BH; y++)
+            for (x = CORE_BAR_END; x < BAR_BW; x++)
+                filled[y * BAR_BW + x] = pix[y * BAR_BW + CORE_BAR_END - CORE_BAR_PERIOD + (x - CORE_BAR_END) % CORE_BAR_PERIOD];
+        /* Sharp: every destination pixel past the bar's end shows the band's colour on a bar row
+         * (the negative control: without D2 these are black) and stays black above the bar. */
+        core_render_nearest(pix, BAR_BW, BAR_BW, BAR_BH, pal, d, BAR_DW, BAR_DH, 0, 0, BAR_BW, BAR_BH, &r);
+        for (Y = 0; Y < BAR_DH; Y++) {
+            int32_t row = (int32_t)((int64_t)Y * BAR_BH / BAR_DH);
+            for (X = 0; X < BAR_DW; X++) {
+                int32_t col = (int32_t)((int64_t)X * BAR_BW / BAR_DW);
+                if (col < CORE_BAR_END)
+                    continue;
+                if (row >= BAR_BH - CORE_BAR_ROWS) {
+                    if (d[Y * BAR_DW + X] != pal[filled[row * BAR_BW + col]])
+                        bad_fill++;
+                } else if (d[Y * BAR_DW + X] != 0)
+                    bad_above++;
+            }
+        }
+        check(bad_fill == 0, "bar: sharp, 1792 x 480: the gap renders the band's colours");
+        check(bad_above == 0, "bar: sharp, 1792 x 480: empty columns above the bar stay black");
+        if (bad_fill || bad_above)
+            printf("     %d gap pixels not the band's colour, %d lit above the bar\n", bad_fill, bad_above);
+        /* Both looks: the gap renders exactly as the buffer with the continuation drawn in. */
+        for (m = 0; m < 2; m++) {
+            modes[m](pix, BAR_BW, BAR_BW, BAR_BH, pal, d, BAR_DW, BAR_DH, 0, 0, BAR_BW, BAR_BH, &r, scratch);
+            modes[m](filled, BAR_BW, BAR_BW, BAR_BH, pal, e, BAR_DW, BAR_DH, 0, 0, BAR_BW, BAR_BH, &r, scratch);
+            snprintf(what, sizeof what, "bar: %s, 1792 x 480: the gap renders as the band continued by hand", names[m]);
+            check(memcmp(d, e, sizeof(uint32_t) * (size_t)BAR_DW * BAR_DH) == 0, what);
+        }
+        free(pix);
+        free(filled);
+    }
+    /* D4: change part of the band, render the dirty rectangle and core_bar_dirty's rectangle over
+     * the old picture: it equals a whole render of the changed buffer. Without the extra
+     * rectangle it would not (so the extra rectangle is needed). */
+    for (m = 0; m < 2; m++) {
+        uint8_t *pix = bar_buffer(BAR_BW, BAR_BH, 1);
+        int32_t x, y, ex, ey, ew, eh, sx = 1300, sy = 420, w = 40, h = 12, stale;
+        uint32_t *f = malloc(sizeof(uint32_t) * (size_t)BAR_DW * BAR_DH);
+        modes[m](pix, BAR_BW, BAR_BW, BAR_BH, pal, d, BAR_DW, BAR_DH, 0, 0, BAR_BW, BAR_BH, &r, scratch);
+        memcpy(f, d, sizeof(uint32_t) * (size_t)BAR_DW * BAR_DH);
+        for (y = sy; y < sy + h; y++)
+            for (x = sx; x < sx + w; x++)
+                pix[y * BAR_BW + x] = (uint8_t)(1 + (pix[y * BAR_BW + x] + 77) % 255);
+        modes[m](pix, BAR_BW, BAR_BW, BAR_BH, pal, d, BAR_DW, BAR_DH, sx, sy, w, h, &r, scratch);
+        modes[m](pix, BAR_BW, BAR_BW, BAR_BH, pal, f, BAR_DW, BAR_DH, sx, sy, w, h, &r, scratch);
+        snprintf(what, sizeof what, "bar: %s: a band change widens the dirty rectangle (D4)", names[m]);
+        check(core_bar_dirty(BAR_BW, BAR_BH, sx, sy, w, h, &ex, &ey, &ew, &eh) == 1, what);
+        modes[m](pix, BAR_BW, BAR_BW, BAR_BH, pal, d, BAR_DW, BAR_DH, ex, ey, ew, eh, &r, scratch);
+        modes[m](pix, BAR_BW, BAR_BW, BAR_BH, pal, e, BAR_DW, BAR_DH, 0, 0, BAR_BW, BAR_BH, &r, scratch);
+        snprintf(what, sizeof what, "bar: %s: after a band change, the dirty and D4 rectangles equal a whole render", names[m]);
+        check(memcmp(d, e, sizeof(uint32_t) * (size_t)BAR_DW * BAR_DH) == 0, what);
+        stale = memcmp(f, e, sizeof(uint32_t) * (size_t)BAR_DW * BAR_DH) != 0;
+        snprintf(what, sizeof what, "bar: %s: the dirty rectangle alone leaves the continuation stale", names[m]);
+        check(stale, what);
+        free(pix);
+        free(f);
+    }
+    free(d);
+    free(e);
+    free(scratch);
+}
+
+/*
+ * The tall battle's left column (design leg 18, D7). The tests use a generated 640-wide buffer,
+ * never the game's art: core_col_expect is set to the FNV-1a of the generated end piece, as the
+ * DLL's CORE_COL_PIECE_FNV is that of the game's.
+ */
+#define COL_BW 640
+#define COL_DW 1076
+
+/* A 640 x bh buffer of bar_gen indices with the columns 0..147 empty from row 1023 down, as the
+ * game leaves them, except two pixels the game "drew" there (index 9 at (10, 1030), index 7 at
+ * (60, bh - 3)) when bh > 1040. */
+static uint8_t *col_buffer(int32_t bh)
+{
+    uint8_t *p = malloc((size_t)COL_BW * bh);
+    int32_t x, y;
+    for (y = 0; y < bh; y++)
+        for (x = 0; x < COL_BW; x++)
+            p[y * COL_BW + x] = (y >= CORE_COL_END && x < CORE_COL_W) ? CORE_COL_EMPTY : bar_gen((uint32_t)(y * COL_BW + x) + 7u);
+    if (bh > 1040) {
+        p[1030 * COL_BW + 10] = 9;
+        p[(bh - 3) * COL_BW + 60] = 7;
+    }
+    return p;
+}
+
+/* FNV-1a of rows 1012..1022, columns 0..147 of a 640-wide buffer: the end piece's fingerprint. */
+static uint32_t col_piece_fnv(const uint8_t *p)
+{
+    uint32_t h = 2166136261u;
+    int32_t x, y;
+    for (y = CORE_COL_TOP; y < CORE_COL_END; y++)
+        for (x = 0; x < CORE_COL_W; x++) {
+            h ^= p[y * COL_BW + x];
+            h *= 16777619u;
+        }
+    return h;
+}
+
+/* D7 written out by hand on a copy of the buffer: the end piece (rows 1012..1022; in rows
+ * 1012..1015 only columns 0..19 and 130..147) shown on the last rows, plain colours (65, the
+ * border 63 in columns 141..145, 67 in column 147) between, the hex strokes and anything drawn
+ * below the column left alone. */
+static uint8_t *col_by_hand(const uint8_t *pix, int32_t bh)
+{
+    uint8_t *out = malloc((size_t)COL_BW * bh);
+    int32_t x, y, d = bh - 1023;
+    memcpy(out, pix, (size_t)COL_BW * bh);
+    for (y = 1012; y < bh; y++)
+        for (x = 0; x < 148; x++) {
+            int32_t r = y - d;
+            int here = y <= 1022 && (y >= 1016 || x < 20 || x >= 130);
+            int moved = r >= 1012 && r <= 1022 && (r >= 1016 || x < 20 || x >= 130);
+            if (y <= 1022 ? !here : pix[y * COL_BW + x] != 0)
+                continue;
+            out[y * COL_BW + x] = moved ? pix[r * COL_BW + x] : (x >= 141 && x <= 145) ? 63 : x == 147 ? 67 : 65;
+        }
+    return out;
+}
+
+/* core_col_src and core_col_fill at the region's edges (leg 18 D7). */
+static void test_col_src(void)
+{
+    check(core_col_src(10, 1101, 1102, 0) == 1022, "col: the last row of a 1102-row buffer shows the piece's last row 1022");
+    check(core_col_src(10, 1091, 1102, 0) == 1012, "col: row bh - 11 shows the piece's first row 1012 (bracket column 10)");
+    check(core_col_src(135, 1091, 1102, 0) == 1012, "col: row bh - 11 shows row 1012 in the right bracket's column 135");
+    check(core_col_src(50, 1091, 1102, 0) == -1, "col: row bh - 11 is plain in a hex-stroke column (50)");
+    check(core_col_src(50, 1095, 1102, 0) == 1016, "col: row bh - 7 shows row 1016 in every column (50)");
+    check(core_col_src(10, 1090, 1102, 0) == -1, "col: the row above the moved piece is plain");
+    check(core_col_src(10, 1023, 1102, 0) == -1, "col: the first empty row 1023 is plain");
+    check(core_col_src(10, 1023, 1102, 5) == 1023, "col: a pixel the game drew below the column (index 5) is left alone");
+    check(core_col_src(10, 1012, 1102, 33) == -1, "col: the piece's own row 1012 is plain at its old place (column 10)");
+    check(core_col_src(50, 1012, 1102, 33) == 1012, "col: a hex stroke in row 1012 (column 50) stays");
+    check(core_col_src(50, 1016, 1102, 33) == -1, "col: row 1016 is plain at its old place in every column (50)");
+    check(core_col_src(10, 1011, 1102, 33) == 1011, "col: the row above the piece (1011) is left alone");
+    check(core_col_src(148, 1050, 1102, 0) == 1050, "col: column 148, past the column, is left alone");
+    check(core_col_src(10, 1022, 1023, 33) == 1022, "col: a 1023-row buffer is untouched");
+    check(core_col_src(10, 1102, 1102, 0) == 1102, "col: a row past the buffer is left alone");
+    check(core_col_src(10, 1029, 1030, 0) == 1022, "col: bh 1030: the last row shows row 1022");
+    check(core_col_src(10, 1019, 1030, 77) == 1012, "col: bh 1030: row 1019 (in the piece) shows row 1012 (overlap)");
+    check(core_col_src(50, 1019, 1030, 77) == -1, "col: bh 1030: row 1019 in a hex-stroke column is plain");
+    check(core_col_src(50, 1014, 1030, 77) == 1014, "col: bh 1030: the hex stroke in row 1014 stays");
+    check(core_col_src(147, 1199, 1200, 0) == 1022, "col: bh 1200: the last row of column 147 shows row 1022");
+    check(core_col_src(143, 1100, 1200, 0) == -1, "col: bh 1200: the border column 143 is plain in the gap");
+    check(core_col_fill(0) == 65 && core_col_fill(140) == 65 && core_col_fill(146) == 65,
+          "col: the plain colour is index 65 in the column's body (0, 140, 146)");
+    check(core_col_fill(141) == 63 && core_col_fill(145) == 63, "col: the border line 141..145 is index 63");
+    check(core_col_fill(147) == 67, "col: the edge column 147 is index 67");
+}
+
+/* core_col_active on the generated buffer, a changed piece, short and narrow buffers. */
+static void test_col_active(void)
+{
+    uint8_t *p = col_buffer(1102);
+    check(core_col_expect == CORE_COL_PIECE_FNV, "col: the DLL's end piece fingerprint is the measured 0x0824beeb");
+    core_col_expect = col_piece_fnv(p);
+    check(core_col_active(p, COL_BW, COL_BW, 1102) == 1, "col: a 1102-row buffer holding the end piece is active");
+    p[1020 * COL_BW + 77] ^= 1;
+    check(core_col_active(p, COL_BW, COL_BW, 1102) == 0, "col: one changed pixel of the piece turns it off");
+    p[1020 * COL_BW + 77] ^= 1;
+    check(core_col_active(p, COL_BW, COL_BW, 1023) == 0, "col: a 1023-row buffer is never active");
+    check(core_col_active(p, COL_BW, 100, 1102) == 0, "col: a buffer narrower than the column is never active");
+    /* A bottom-up layout: row 0 last in memory, a negative stride. */
+    {
+        uint8_t *q = malloc((size_t)COL_BW * 1102);
+        int32_t y;
+        for (y = 0; y < 1102; y++)
+            memcpy(q + (size_t)(1101 - y) * COL_BW, p + (size_t)y * COL_BW, COL_BW);
+        check(core_col_active(q + (size_t)1101 * COL_BW, -COL_BW, COL_BW, 1102) == 1, "col: a bottom-up buffer is read the same");
+        free(q);
+    }
+    free(p);
+}
+
+/* core_col_dirty must give (ex, ey, ew, eh), or nothing when `want` is 0. */
+static void col_dirty_is(int32_t bw, int32_t bh, int32_t sx, int32_t sy, int32_t w, int32_t h,
+                         int want, int32_t ex, int32_t ey, int32_t ew, int32_t eh)
+{
+    int32_t a = -7, b = -7, c = -7, d = -7;
+    char what[160];
+    int r = core_col_dirty(bw, bh, sx, sy, w, h, &a, &b, &c, &d);
+    snprintf(what, sizeof what, "col: core_col_dirty(%d, %d, %d, %d, %d, %d) = %d (%d, %d, %d, %d), expected %d (%d, %d, %d, %d)",
+             bw, bh, sx, sy, w, h, r, a, b, c, d, want, ex, ey, ew, eh);
+    if (want)
+        check(r == 1 && a == ex && b == ey && c == ew && d == eh, what);
+    else
+        check(r == 0 && a == -7 && b == -7 && c == -7 && d == -7, what);
+}
+
+static void test_col_dirty(void)
+{
+    col_dirty_is(640, 1102, 0, 0, 640, 1102, 1, 0, 1012, 148, 90);
+    col_dirty_is(640, 1102, 0, 0, 148, 1012, 0, 0, 0, 0, 0);
+    col_dirty_is(640, 1102, 0, 1011, 10, 1, 0, 0, 0, 0, 0);
+    col_dirty_is(640, 1102, 0, 1011, 10, 2, 1, 0, 1012, 148, 90);
+    col_dirty_is(640, 1102, 147, 1050, 1, 1, 1, 0, 1012, 148, 90);
+    col_dirty_is(640, 1102, 148, 1050, 100, 10, 0, 0, 0, 0, 0);
+    col_dirty_is(640, 1200, 0, 1199, 1, 1, 1, 0, 1012, 148, 188);
+    col_dirty_is(640, 1023, 0, 0, 640, 1023, 0, 0, 0, 0, 0);
+    col_dirty_is(100, 1102, 0, 0, 100, 1102, 0, 0, 0, 0, 0);
+    col_dirty_is(640, 1102, 0, 1050, 0, 10, 0, 0, 0, 0, 0);
+    col_dirty_is(640, 1102, -5, -5, 0x7ffffff0, 0x7ffffff0, 1, 0, 1012, 148, 90);
+}
+
+/* The renderers with the column end: unchanged where D7 does not apply, the piece moved where it
+ * does, and kept fresh by core_col_dirty. */
+static void test_col_render(void)
+{
+    /* FNV-1a of each renderer's output before D7 (csfit_core.c at commit c8eedde1, measured
+     * 2026-12-02 with this file's col_buffer): 640 x 1023 -> 1076 x 1720, 640 x 1102 -> 1076 x 1851. */
+    static const uint32_t before[2][2] = { { 0xf885997bu, 0xdd44f40au }, { 0xfe2e5076u, 0x2480af13u } };
+    static const int32_t sizes[2][2] = { { 1023, 1720 }, { 1102, 1851 } };
+    renderer modes[2] = { nearest, core_render_bilinear };
+    const char *names[2] = { "sharp", "smoothed" };
+    uint32_t pal[256];
+    uint32_t *d = malloc(sizeof(uint32_t) * (size_t)COL_DW * 1851);
+    uint32_t *e = malloc(sizeof(uint32_t) * (size_t)COL_DW * 1851);
+    uint16_t *scratch = malloc(sizeof(uint16_t) * CORE_SCRATCH_PER_COL * (size_t)COL_DW);
+    const size_t n = (size_t)COL_DW * 1851;
+    char what[160];
+    int s, m;
+    core_rect r;
+    bar_palette(pal);
+    /* Byte-identical to before: 1023 rows (never active), and 1102 rows whose piece is not the
+     * expected one (the real game's fingerprint, which the generated buffer does not match). */
+    for (s = 0; s < 2; s++) {
+        int32_t bh = sizes[s][0], dh = sizes[s][1];
+        uint8_t *pix = col_buffer(bh);
+        core_col_expect = s == 0 ? col_piece_fnv(pix) : CORE_COL_PIECE_FNV;
+        for (m = 0; m < 2; m++) {
+            modes[m](pix, COL_BW, COL_BW, bh, pal, d, COL_DW, dh, 0, 0, COL_BW, bh, &r, scratch);
+            snprintf(what, sizeof what, "col: %s, 640 x %d -> 1076 x %d is byte-identical to before D7", names[m], bh, dh);
+            check(fnv(d, (size_t)COL_DW * dh) == before[s][m], what);
+        }
+        free(pix);
+    }
+    /* Active: 640 x 1102, the generated piece expected. */
+    {
+        uint8_t *pix = col_buffer(1102);
+        uint8_t *hand = col_by_hand(pix, 1102);
+        int32_t X, Y, black = 0, drawn = 0;
+        core_col_expect = col_piece_fnv(pix);
+        /* Sharp: nothing under the column renders black (index 0); the two drawn pixels show. */
+        core_render_nearest(pix, COL_BW, COL_BW, 1102, pal, d, COL_DW, 1851, 0, 0, COL_BW, 1102, &r);
+        for (Y = 0; Y < 1851; Y++) {
+            int32_t row = (int32_t)((int64_t)Y * 1102 / 1851);
+            for (X = 0; X < COL_DW; X++) {
+                int32_t col = (int32_t)((int64_t)X * COL_BW / COL_DW);
+                if (col >= CORE_COL_W || row < CORE_COL_END)
+                    continue;
+                if ((col == 10 && row == 1030) || (col == 60 && row == 1099))
+                    drawn += d[Y * COL_DW + X] == pal[pix[row * COL_BW + col]];
+                else
+                    black += d[Y * COL_DW + X] == 0;
+            }
+        }
+        check(black == 0, "col: sharp, 640 x 1102: nothing under the column renders black");
+        check(drawn > 0, "col: sharp, 640 x 1102: the pixels the game drew under the column still show");
+        if (black)
+            printf("     %d destination pixels under the column black\n", black);
+        /* Both looks: exactly the buffer with D7 written in by hand. */
+        for (m = 0; m < 2; m++) {
+            modes[m](pix, COL_BW, COL_BW, 1102, pal, d, COL_DW, 1851, 0, 0, COL_BW, 1102, &r, scratch);
+            modes[m](hand, COL_BW, COL_BW, 1102, pal, e, COL_DW, 1851, 0, 0, COL_BW, 1102, &r, scratch);
+            snprintf(what, sizeof what, "col: %s, 640 x 1102: renders as the end piece moved by hand", names[m]);
+            check(memcmp(d, e, sizeof(uint32_t) * n) == 0, what);
+        }
+        free(hand);
+        free(pix);
+    }
+    /* Dirty: the game draws the end piece over a frame that lacked it. Rendering the piece's
+     * dirty rectangle and core_col_dirty's rectangle equals a whole render; the dirty rectangle
+     * alone leaves the bottom stale. */
+    for (m = 0; m < 2; m++) {
+        uint8_t *pix = col_buffer(1102);
+        uint8_t *saved = malloc((size_t)COL_BW * 11);
+        uint32_t *f = malloc(sizeof(uint32_t) * n);
+        int32_t y, ex, ey, ew, eh;
+        core_col_expect = col_piece_fnv(pix);
+        memcpy(saved, pix + (size_t)CORE_COL_TOP * COL_BW, (size_t)COL_BW * 11);
+        for (y = CORE_COL_TOP; y < CORE_COL_END; y++)
+            memset(pix + (size_t)y * COL_BW, 3, CORE_COL_W);
+        modes[m](pix, COL_BW, COL_BW, 1102, pal, d, COL_DW, 1851, 0, 0, COL_BW, 1102, &r, scratch);
+        memcpy(f, d, sizeof(uint32_t) * n);
+        memcpy(pix + (size_t)CORE_COL_TOP * COL_BW, saved, (size_t)COL_BW * 11);
+        modes[m](pix, COL_BW, COL_BW, 1102, pal, d, COL_DW, 1851, 0, CORE_COL_TOP, CORE_COL_W, 11, &r, scratch);
+        modes[m](pix, COL_BW, COL_BW, 1102, pal, f, COL_DW, 1851, 0, CORE_COL_TOP, CORE_COL_W, 11, &r, scratch);
+        snprintf(what, sizeof what, "col: %s: a change to the piece widens the dirty rectangle (D7)", names[m]);
+        check(core_col_dirty(COL_BW, 1102, 0, CORE_COL_TOP, CORE_COL_W, 11, &ex, &ey, &ew, &eh) == 1, what);
+        modes[m](pix, COL_BW, COL_BW, 1102, pal, d, COL_DW, 1851, ex, ey, ew, eh, &r, scratch);
+        modes[m](pix, COL_BW, COL_BW, 1102, pal, e, COL_DW, 1851, 0, 0, COL_BW, 1102, &r, scratch);
+        snprintf(what, sizeof what, "col: %s: after the piece is drawn, the dirty and D7 rectangles equal a whole render", names[m]);
+        check(memcmp(d, e, sizeof(uint32_t) * n) == 0, what);
+        snprintf(what, sizeof what, "col: %s: the dirty rectangle alone leaves the column's bottom stale", names[m]);
+        check(memcmp(f, e, sizeof(uint32_t) * n) != 0, what);
+        free(f);
+        free(saved);
+        free(pix);
+    }
+    core_col_expect = CORE_COL_PIECE_FNV;
+    free(d);
+    free(e);
+    free(scratch);
+}
+
 /* Seconds since an arbitrary start. */
 static double now(void)
 {
@@ -324,6 +790,13 @@ int main(void)
     test_exactness();
     test_whole_multiples();
     test_map_640_to_1387();
+    test_bar_src();
+    test_bar_dirty();
+    test_bar_render();
+    test_col_src();
+    test_col_active();
+    test_col_dirty();
+    test_col_render();
     test_timing();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

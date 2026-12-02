@@ -1,5 +1,7 @@
 /*
- * csfit_core.c - the pure arithmetic and the two renderers of CSFIT.DLL (design leg 14, D2).
+ * csfit_core.c - the pure arithmetic and the two renderers of CSFIT.DLL (design leg 14, D2), with
+ * the battle bar's continuation (design leg 18, D2 to D4) and the tall battle's left column end
+ * (design leg 18, D7).
  * See csfit_core.h for each function's contract. No Windows header and no C library call: the
  * file builds into the 32-bit DLL and into the host unit test alike.
  *
@@ -75,6 +77,165 @@ void core_dest_span(int32_t s, int32_t n, int32_t b, int32_t d, int32_t *d0, int
     *d1 = (int32_t)ceil_div((int64_t)(s + n) * d, b);
 }
 
+int32_t core_bar_src(int32_t x, int32_t y, int32_t bw, int32_t bh, uint8_t src_index)
+{
+#ifdef CSFIT_BAR_OFF
+    (void)y;
+    (void)bw;
+    (void)bh;
+    (void)src_index;
+    return x;
+#else
+    if (bw > CORE_BAR_END && x >= CORE_BAR_END && y >= bh - CORE_BAR_ROWS && y < bh && src_index == CORE_BAR_EMPTY)
+        return CORE_BAR_END - CORE_BAR_PERIOD + (x - CORE_BAR_END) % CORE_BAR_PERIOD;
+    return x;
+#endif
+}
+
+int core_bar_dirty(int32_t bw, int32_t bh, int32_t sx, int32_t sy, int32_t w, int32_t h,
+                   int32_t *ex, int32_t *ey, int32_t *ew, int32_t *eh)
+{
+    /* The dirty rectangle clipped to the buffer, 64-bit ends so a huge w or h cannot wrap. */
+    int64_t x0 = sx < 0 ? 0 : sx, y0 = sy < 0 ? 0 : sy;
+    int64_t x1 = (int64_t)sx + w, y1 = (int64_t)sy + h;
+    int64_t bar0 = (int64_t)bh - CORE_BAR_ROWS;
+    if (bw <= CORE_BAR_END || bh < 1 || w < 1 || h < 1)
+        return 0;
+    if (x1 > bw)
+        x1 = bw;
+    if (y1 > bh)
+        y1 = bh;
+    if (bar0 < 0)
+        bar0 = 0;
+    if (y0 < bar0)
+        y0 = bar0;
+    /* It must reach the bar rows and the band [CORE_BAR_END - P, CORE_BAR_END - 1]. */
+    if (y1 <= y0 || x1 <= CORE_BAR_END - CORE_BAR_PERIOD || x0 >= CORE_BAR_END)
+        return 0;
+    *ex = CORE_BAR_END;
+    *ey = (int32_t)y0;
+    *ew = bw - CORE_BAR_END;
+    *eh = (int32_t)(y1 - y0);
+    return 1;
+}
+
+#ifdef CSFIT_TEST
+uint32_t core_col_expect = CORE_COL_PIECE_FNV;
+#define COL_EXPECT core_col_expect
+#else
+#define COL_EXPECT CORE_COL_PIECE_FNV
+#endif
+
+#ifndef CSFIT_COL_OFF
+/* Row r of the column holds a pixel of the end piece at column x (D7). */
+static int col_in_piece(int32_t x, int32_t r)
+{
+    return r >= CORE_COL_TOP && r < CORE_COL_END && x >= 0 && x < CORE_COL_W
+        && (r >= CORE_COL_FULL || x < CORE_COL_HEX_X0 || x >= CORE_COL_HEX_X1);
+}
+#endif
+
+int core_col_active(const uint8_t *src, int32_t stride, int32_t bw, int32_t bh)
+{
+#ifdef CSFIT_COL_OFF
+    (void)src;
+    (void)stride;
+    (void)bw;
+    (void)bh;
+    return 0;
+#else
+    uint32_t h = 2166136261u;
+    int32_t x, y;
+    if (bh <= CORE_COL_END || bw < CORE_COL_W)
+        return 0;
+    /* FNV-1a of the end piece's rows, row by row, as measured on the game's buffer. */
+    for (y = CORE_COL_TOP; y < CORE_COL_END; y++) {
+        const uint8_t *s = src + (int64_t)y * stride;
+        for (x = 0; x < CORE_COL_W; x++) {
+            h ^= s[x];
+            h *= 16777619u;
+        }
+    }
+    return h == COL_EXPECT;
+#endif
+}
+
+int32_t core_col_src(int32_t x, int32_t y, int32_t bh, uint8_t src_index)
+{
+#ifdef CSFIT_COL_OFF
+    (void)x;
+    (void)bh;
+    (void)src_index;
+    return y;
+#else
+    int32_t r;
+    if (bh <= CORE_COL_END || x < 0 || x >= CORE_COL_W || y < CORE_COL_TOP || y >= bh)
+        return y;
+    if (y < CORE_COL_END) {
+        /* The column's own rows: only the end piece moves; the last hex strokes stay. */
+        if (!col_in_piece(x, y))
+            return y;
+    } else if (src_index != CORE_COL_EMPTY) {
+        /* Below the column: anything the game drew there still shows. */
+        return y;
+    }
+    r = y - (bh - CORE_COL_END);
+    return col_in_piece(x, r) ? r : -1;
+#endif
+}
+
+uint8_t core_col_fill(int32_t x)
+{
+    if (x >= CORE_COL_BORDER_X0 && x <= CORE_COL_BORDER_X1)
+        return CORE_COL_BORDER;
+    return x == CORE_COL_EDGE_X ? CORE_COL_EDGE : CORE_COL_FILL;
+}
+
+int core_col_dirty(int32_t bw, int32_t bh, int32_t sx, int32_t sy, int32_t w, int32_t h,
+                   int32_t *ex, int32_t *ey, int32_t *ew, int32_t *eh)
+{
+#ifdef CSFIT_COL_OFF
+    (void)bw;
+    (void)bh;
+    (void)sx;
+    (void)sy;
+    (void)w;
+    (void)h;
+    (void)ex;
+    (void)ey;
+    (void)ew;
+    (void)eh;
+    return 0;
+#else
+    /* The dirty rectangle clipped to the buffer, 64-bit ends so a huge w or h cannot wrap. */
+    int64_t x0 = sx < 0 ? 0 : sx, y0 = sy < 0 ? 0 : sy;
+    int64_t x1 = (int64_t)sx + w, y1 = (int64_t)sy + h;
+    if (bh <= CORE_COL_END || bw < CORE_COL_W || w < 1 || h < 1)
+        return 0;
+    if (x1 > bw)
+        x1 = bw;
+    if (y1 > bh)
+        y1 = bh;
+    if (x1 <= x0 || y1 <= y0 || x0 >= CORE_COL_W || y1 <= CORE_COL_TOP)
+        return 0;
+    *ex = 0;
+    *ey = CORE_COL_TOP;
+    *ew = CORE_COL_W;
+    *eh = bh - CORE_COL_TOP;
+    return 1;
+#endif
+}
+
+/* The palette index shown at left-column pixel (x, y) of a frame where core_col_active holds. */
+static uint8_t col_index(const uint8_t *src, int32_t stride, int32_t bh, int32_t x, int32_t y)
+{
+    uint8_t g = src[(int64_t)y * stride + x];
+    int32_t r = core_col_src(x, y, bh, g);
+    if (r == y)
+        return g;
+    return r < 0 ? core_col_fill(x) : src[(int64_t)r * stride + x];
+}
+
 /*
  * Clip the dirty rectangle (sx, sy, w, h) to the buffer bw x bh, optionally grow it by `grow`
  * source pixels on every side (clamped), and give the destination range it maps to, clipped to
@@ -114,8 +275,10 @@ int core_render_nearest(const uint8_t *src, int32_t stride, int32_t bw, int32_t 
     int32_t X, Y, X0, X1, Y1, col0, prev_row = -1;
     int64_t num;
     int32_t rem0;
+    int col_on;
     if (!dirty_range(bw, bh, dw, dh, sx, sy, w, h, 0, out))
         return 0;
+    col_on = core_col_active(src, stride, bw, bh);
     X0 = out->x;
     X1 = out->x + out->w;
     Y1 = out->y + out->h;
@@ -136,12 +299,29 @@ int core_render_nearest(const uint8_t *src, int32_t stride, int32_t bw, int32_t 
         {
             const uint8_t *s = src + (int64_t)row * stride;
             int32_t col = col0, rem = rem0;
-            for (X = X0; X < X1; X++) {
-                d[X] = pal[s[col]];
-                rem += bw;
-                while (rem >= dw) {
-                    rem -= dw;
-                    col++;
+            /* Only a bar row of a buffer wider than the bar takes columns through core_bar_src
+             * (leg 18 D3); every other row is the plain loop, byte for byte as before. */
+            int bar = bw > CORE_BAR_END && row >= bh - CORE_BAR_ROWS;
+            if (col_on && row >= CORE_COL_TOP) {
+                /* The left column's end rows of a tall frame (leg 18 D7): its pixels through
+                 * col_index, the rest of the row as above. */
+                for (X = X0; X < X1; X++) {
+                    d[X] = pal[col < CORE_COL_W ? col_index(src, stride, bh, col, row)
+                                                : s[bar ? core_bar_src(col, row, bw, bh, s[col]) : col]];
+                    rem += bw;
+                    while (rem >= dw) {
+                        rem -= dw;
+                        col++;
+                    }
+                }
+            } else {
+                for (X = X0; X < X1; X++) {
+                    d[X] = pal[s[bar ? core_bar_src(col, row, bw, bh, s[col]) : col]];
+                    rem += bw;
+                    while (rem >= dw) {
+                        rem -= dw;
+                        col++;
+                    }
                 }
             }
         }
@@ -161,18 +341,35 @@ static int64_t centre16(int32_t i, int32_t b, int32_t d)
     return c < 0 ? 0 : c > top ? top : c;
 }
 
-/* Horizontally blend source row `row` into three channel lines (0..65280 each) for columns
- * X0..X1, using each column's left source pixel `xs` and weight `xf` (both indexed from X0). */
-static void blend_row(const uint8_t *src, int32_t stride, int32_t row, int32_t bw,
+/* Horizontally blend source row `row` of a bw x bh buffer into three channel lines (0..65280
+ * each) for n columns, using each column's left source pixel `xs` and weight `xf` (both indexed
+ * from the first column). On a bar row of a buffer wider than the bar, each of the two neighbours
+ * is sampled through core_bar_src (leg 18 D3); with col_on (core_col_active held for the frame),
+ * a left-column neighbour from row CORE_COL_TOP down is sampled through col_index (leg 18 D7);
+ * every other row is sampled as before. */
+static void blend_row(const uint8_t *src, int32_t stride, int32_t row, int32_t bw, int32_t bh,
                       const uint32_t pal[256], const uint16_t *xs, const uint16_t *xf,
-                      int32_t n, uint16_t *line)
+                      int32_t n, uint16_t *line, int col_on)
 {
     const uint8_t *s = src + (int64_t)row * stride;
+    int bar = bw > CORE_BAR_END && row >= bh - CORE_BAR_ROWS;
+    int colrow = col_on && row >= CORE_COL_TOP;
     int32_t i;
     for (i = 0; i < n; i++) {
         int32_t x0 = xs[i], x1 = x0 + 1 < bw ? x0 + 1 : x0;
         uint32_t f = xf[i], g = 65536u - f;
-        uint32_t a = pal[s[x0]], b = pal[s[x1]];
+        uint32_t a, b;
+        if (bar) {
+            x0 = core_bar_src(x0, row, bw, bh, s[x0]);
+            x1 = core_bar_src(x1, row, bw, bh, s[x1]);
+        }
+        if (colrow && x0 < CORE_COL_W) {
+            a = pal[col_index(src, stride, bh, x0, row)];
+            b = pal[x1 < CORE_COL_W ? col_index(src, stride, bh, x1, row) : s[x1]];
+        } else {
+            a = pal[s[x0]];
+            b = pal[s[x1]];
+        }
         line[3 * i + 0] = (uint16_t)((((a >> 16) & 0xff) * g + ((b >> 16) & 0xff) * f) >> 8);
         line[3 * i + 1] = (uint16_t)((((a >> 8) & 0xff) * g + ((b >> 8) & 0xff) * f) >> 8);
         line[3 * i + 2] = (uint16_t)(((a & 0xff) * g + (b & 0xff) * f) >> 8);
@@ -187,10 +384,12 @@ int core_render_bilinear(const uint8_t *src, int32_t stride, int32_t bw, int32_t
     int32_t X0, n, Y, Y1, i;
     int32_t cached[2] = { -1, -1 };
     uint16_t *line[2], *xs, *xf;
+    int col_on;
     if (dw < bw || dh < bh || dw > CORE_MAX_DW || bw > 65535)
         return core_render_nearest(src, stride, bw, bh, pal, dst, dw, dh, sx, sy, w, h, out);
     if (!dirty_range(bw, bh, dw, dh, sx, sy, w, h, 1, out))
         return 0;
+    col_on = core_col_active(src, stride, bw, bh);
     X0 = out->x;
     n = out->w;
     Y1 = out->y + out->h;
@@ -217,7 +416,7 @@ int core_render_bilinear(const uint8_t *src, int32_t stride, int32_t bw, int32_t
             int32_t r = want[slot];
             if (cached[0] != r && cached[1] != r) {
                 int32_t free_slot = (cached[0] != want[0] && cached[0] != want[1]) ? 0 : 1;
-                blend_row(src, stride, r, bw, pal, xs, xf, n, line[free_slot]);
+                blend_row(src, stride, r, bw, bh, pal, xs, xf, n, line[free_slot], col_on);
                 cached[free_slot] = r;
             }
         }

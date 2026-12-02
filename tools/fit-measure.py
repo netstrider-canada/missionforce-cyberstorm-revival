@@ -18,6 +18,20 @@ with `read -r`. The arithmetic copies design leg 14, section D2 (csfit/csfit_cor
   fill SHOT X Y W H              -> X0 X1 Y0 Y1    first and last column and row (client-relative)
                                                    of which more than half the pixels are not
                                                    pure black: the edges of a picture with bars
+  barend SHOT X Y W H [BH]       -> X1            the battle's bottom bar inside the picture rect
+                                                   (absolute X Y, size W H; BH the buffer's rows,
+                                                   default 480): the last column, from the rect's
+                                                   left, that is not pure black, the smallest over
+                                                   the bar's rows (the buffer's last 86 rows, less
+                                                   the first 6 and the last 6, design leg 18); -1
+                                                   when a row is all black
+  colend SHOT X Y W H            -> Y1            the battle's left column inside the picture rect
+                                                   (absolute X Y, size W H; a tall battle's
+                                                   buffer is always 640 wide): the last row, from
+                                                   the rect's top, that is not pure black, the
+                                                   smallest over the column's buffer columns
+                                                   20..120 (inside its brackets and border, design
+                                                   leg 18 D7); -1 when a column is all black
   lit SHOT X Y W H               -> X0 Y0 X1 Y1    the box of every pixel brighter than 24
                                                    (client-relative); 0 0 0 0 when none
   dark SHOT X Y W H              -> N              lit pixels (brighter than 24) in the rect
@@ -129,6 +143,28 @@ def main(a):
         cols = [x for x in range(w) if sum(1 for y in range(0, h, 2) if lit(x0 + x, y0 + y)) * 2 > h // 2]
         rows = [y for y in range(h) if sum(1 for x in range(0, w, 2) if lit(x0 + x, y0 + y)) * 2 > w // 2]
         print(cols[0] if cols else 0, cols[-1] if cols else 0, rows[0] if rows else 0, rows[-1] if rows else 0)
+    elif cmd == "barend":
+        im, px = load(a[1])
+        x0, y0, w, h = n[:4]
+        bh = n[4] if len(n) > 4 else 480
+        ends = []
+        # The bar is the buffer's last 86 rows; skip its edge rows (the border line and the empty
+        # last row) so only the hatch and the panels are measured.
+        for y in range(y0 + h * (bh - 80) // bh, y0 + h * (bh - 6) // bh):
+            lit = [x for x in range(x0, x0 + w) if px[x, y] != (0, 0, 0)]
+            ends.append(lit[-1] - x0 if lit else -1)
+        print(min(ends) if ends else -1)
+    elif cmd == "colend":
+        im, px = load(a[1])
+        x0, y0, w, h = n
+        ends = []
+        # Buffer columns 20..120 of 640, every tenth: the column's plain body, clear of the corner
+        # brackets (3..8, 135..138) and the border line (141..145).
+        for bx in range(20, 121, 10):
+            x = x0 + (2 * bx + 1) * w // (2 * 640)
+            lit = [y for y in range(y0, y0 + h) if px[x, y] != (0, 0, 0)]
+            ends.append(lit[-1] - y0 if lit else -1)
+        print(min(ends) if ends else -1)
     elif cmd == "lit":
         im, px = load(a[1])
         x0, y0, w, h = n
