@@ -46,6 +46,12 @@ Cybrids can be reverse engineered and deployed alongside your usual Hercs. This 
 - **EXPERIMENTAL: Buy and sell Cybrid Hercs in the Herc Bay** adds Cybrids to the game's own list of Hercs for sale. You can buy Cybrid variants IF you have destroyed one of that variant in a campaign fight, AND if your rank allows it. Only fights played with Revival 0.3.0 or later count.
 - **EXPERIMENTAL: Let me customize my Cybrids** allows you to customize your Cybrids. When off (default), a Cybrid's fitting cannot be changed. When on, you can change any part your rank allows EXCEPT the battery.
 
+![Buying an Arachnus in the Herc Bay, with five Cybrids listed below the human Hercs](docs/images/cybrid-shop-2560x1440.png)
+*Buying an Arachnus in the Herc Bay, with five Cybrids listed below the human Hercs*
+
+![A Genocite and an Arachnus fighting on your side, on a 2560x1440 screen](docs/images/cybrid-battle-2560x1440.png)
+*A Genocite and an Arachnus fighting on your side, on a 2560x1440 screen*
+
 Some screens have no picture for a Cybrid yet: the turning picture on the upgrade screen, and the pictures in the Herc Bay lists. I'm working on this now. It works on the CD 1.00, Sierra 1.1 and GOG editions, in single player only. Not tested in multiplayer yet.
 
 ## What this tool doesn't do
@@ -134,4 +140,4 @@ Revival is released under the MIT licence; see [LICENSE](LICENSE). The same cred
 
 ## AI disclosure
 
-I am a 20+ year software engineer. Under my design and direction I used frontier AI coding models to analyze, write, and test code. AI was not used to edit or generate any media (art, music, etc). If you would rather use a patch made without AI, I would highly suggest checking out [RBXIT](https://github.com/juanitogan/rbxit) by mj.Jernigan.
+I am a 20+ year software engineer. Under my design and direction I used frontier AI coding models to analyze, write, and test code. AI was not used to generate any media (art, music, etc). If you would rather use a patch made without AI, I would highly suggest checking out [RBXIT](https://github.com/juanitogan/rbxit) by mj.Jernigan.
