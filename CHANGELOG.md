@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+### Added
+
+- You can deploy reverse-engineered Cybrids in single player. Two experimental choices in Settings, both off by default, let you buy and sell Cybrid Hercs and change their parts (except battery).
+
+### Changed
+
+- Settings is rearranged: Music and Volume now sit beside the opening movie and water options. I will revamp Settings soon.
+
+### Fixed
+
+- The game no longer crashes or shows an error box when your force holds a Cybrid, in the Herc Bay, on the upgrade screen and in battle.
+
 ## [0.2.2] - 2026-12-02
 
 ### Fixed

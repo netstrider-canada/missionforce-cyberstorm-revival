@@ -52,7 +52,7 @@ fn main() {
     println!("exe patches applied: {applied:?}; relocation entries neutralised: {n}");
     let map = cave::EngineMap::from_table(&table).unwrap();
     let before_cave = exe.clone();
-    cave::apply(&mut exe, smooth, &map).unwrap();
+    cave::apply(&mut exe, smooth, false, false, &map).unwrap();
     let pe_after = pe::Pe::parse(&exe).unwrap();
     for name in [cave::SECTION_NAME, pe::IMPORT_SECTION_NAME] {
         let s = pe_after.sections.iter().find(|s| s.name == name).unwrap();

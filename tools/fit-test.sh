@@ -340,8 +340,12 @@ if [ "$SOURCE" = disc ]; then
   RX=$CX; RY=$CY
   xdotool windowsize "$GWIN" 1280 $((960 + CY - WY)); pause 4; geom x2
   if [ "$CW" = 1280 ] && [ "$CH" = 960 ]; then
-    n=$($M same "$(S ref640)" "$RX" "$RY" "$(S x2)" "$CX" "$CY" 290 480)
-    [ "$n" = 0 ] && ok "at 1280 x 960 the menu's fixed part (290 x 480) is the 640 x 480 capture enlarged twice, pixel for pixel" \
+    # 250 columns, not 290 (2026-12-04, W8): the menu's turning Herc reaches buffer columns 262 to
+    # 289 with its gun at some angles, so the two captures differed there by about 900 pixels (W3
+    # and W8 runs), only there, whenever they caught it at different angles. Columns 0 to 249 hold
+    # the menu text and the logo's left part and never the Herc; a one-row shift still gives 32,750.
+    n=$($M same "$(S ref640)" "$RX" "$RY" "$(S x2)" "$CX" "$CY" 250 480)
+    [ "$n" = 0 ] && ok "at 1280 x 960 the menu's fixed part (250 x 480) is the 640 x 480 capture enlarged twice, pixel for pixel" \
       || bad "at 1280 x 960, $n pixels differ from the 640 x 480 capture enlarged twice; $(S x2) $(S ref640)"
   else
     bad "the client is ${CW} x ${CH}, not 1280 x 960"

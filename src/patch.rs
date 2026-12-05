@@ -58,6 +58,10 @@ pub struct Table {
     /// The seven picture-scale sites (executable tables only).
     #[serde(default)]
     pub site: Vec<SiteEntry>,
+    /// The edition's addresses and sites for the Cybrid caves K and A and the shop's combined
+    /// design table (design leg 19; executable tables only). See [`crate::cave::Cybrid`].
+    #[serde(default)]
+    pub cybrid: Option<crate::cave::CybridEntry>,
 }
 
 /// Parse "74 4b" style hex into bytes. Whitespace between pairs is optional.
@@ -261,6 +265,8 @@ mod tests {
             // P5 and P5OFF are alternatives at the same address; keep one for the overlap check.
             spans.retain(|s| s.2 != "P5OFF");
             spans.extend(m.ranges().into_iter().map(|(va, n)| (va, va + n, "P4".to_string())));
+            // Leg 19's Y6 and group S sites take part too (the shop's, as if it were on).
+            spans.extend(m.cybrid.ranges(true).into_iter().map(|(va, n)| (va, va + n, "Y6/S".to_string())));
             spans.sort();
             for w in spans.windows(2) {
                 assert!(w[0].1 <= w[1].0, "{name}: {} overlaps {}", w[0].2, w[1].2);
@@ -341,6 +347,93 @@ mod tests {
             assert_eq!(n, want, "{name}: new");
             assert!(!n.contains(&b'%'), "{name}: no format fields");
         }
+    }
+
+    /// Group F (design leg 19): Y1 to Y5 (Y7 has its own test below) are in every executable table, always applied, the same
+    /// length as their originals; 1.10 and GOG carry the same addresses and bytes; every call the
+    /// new bytes make goes to the same routine the original called (the rel32 recomputed for the
+    /// call's new place); and the four picture bounds (Y3a to Y3d) test the index against the
+    /// set's count and skip to an `add esp,8` that ends the patch or is followed by one `nop`.
+    #[test]
+    fn group_f_fixes_for_a_players_cybrid_in_every_edition() {
+        const IDS: [&str; 9] = ["Y1", "Y2a", "Y2b", "Y3a", "Y3b", "Y3c", "Y3d", "Y4", "Y5"];
+        let rel_target = |va: u32, b: &[u8], at: usize| va.wrapping_add(at as u32 + 5).wrapping_add(i32::from_le_bytes(b[at + 1..at + 5].try_into().unwrap()) as u32);
+        // The offsets of the E8 call in (original, new) for the patches that make one.
+        let calls: [(&str, usize, usize); 6] = [("Y1", 22, 18), ("Y3a", 36, 30), ("Y3b", 43, 37), ("Y3c", 42, 36), ("Y3d", 32, 27), ("Y5", 42, 31)];
+        let mut by_table = Vec::new();
+        for (name, text) in tables::EXE {
+            let t = load(text).unwrap();
+            let get = |id: &str| t.patch.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("{name}: no {id}")).clone();
+            for id in IDS {
+                let p = get(id);
+                assert!(!p.optional && !p.keep_relocs, "{name}: {id} is always applied");
+            }
+            for (id, co, cn) in calls {
+                let p = get(id);
+                let (o, n) = (hex_bytes(&p.original).unwrap(), hex_bytes(&p.new).unwrap());
+                assert_eq!((o[co], n[cn]), (0xe8, 0xe8), "{name}: {id} call");
+                assert_eq!(rel_target(p.va, &n, cn), rel_target(p.va, &o, co), "{name}: {id} calls the same routine");
+            }
+            for id in ["Y3a", "Y3b", "Y3c", "Y3d"] {
+                let p = get(id);
+                let n = hex_bytes(&p.new).unwrap();
+                let j = n.iter().position(|&x| x == 0x73).unwrap_or_else(|| panic!("{name}: {id} has no jae"));
+                assert_eq!(n[j - 2], 0x3b, "{name}: {id} compares the index with the count before the jae");
+                let skip = j + 2 + n[j + 1] as usize;
+                assert_eq!(&n[skip..skip + 3], &[0x83, 0xc4, 0x08], "{name}: {id} skip drops the two pushed arguments");
+                assert!(n[skip + 3..].iter().all(|&x| x == 0x90), "{name}: {id} ends after the skip");
+                assert_eq!(n[skip - 2], 0xeb, "{name}: {id} jumps over the skip after the draw");
+                assert_eq!(skip + n[skip - 1] as usize, n.len(), "{name}: {id} the jump lands just past the patch");
+            }
+            let y2a = hex_bytes(&get("Y2a").new).unwrap();
+            assert_eq!(&y2a[..8], &[0x89, 0x43, 0x6c, 0x89, 0x43, 0x68, 0xeb, 0x32], "{name}: Y2a");
+            assert_eq!((get("Y2b").original.as_str(), get("Y2b").new.as_str()), ("74 09", "74 15"), "{name}: Y2b");
+            by_table.push((name, IDS.map(|id| { let p = get(id); (p.va, p.original, p.new, p.effect) })));
+        }
+        assert_eq!(by_table[1].1, by_table[2].1, "1.10 and GOG carry the same group F");
+        for i in 0..IDS.len() {
+            assert_eq!(by_table[0].1[i].3, by_table[1].1[i].3, "{}: same effect in every table", IDS[i]);
+        }
+    }
+
+    /// Y7a and Y7b (design leg 19, the upgrade-screen repaint, leg 19i E1) in every executable
+    /// table: always applied; Y7a only retargets the no-wireframe `je` from the routine's return to
+    /// its timer (0x8f bytes earlier); Y7b first tests the stream length and returns when it is 0,
+    /// on the same return the original `je` reached, then draws with the call reaching the same
+    /// routine, and ends in `nop`s; 1.10 and GOG carry the same bytes.
+    #[test]
+    fn y7_cleans_a_cybrids_upgrade_screen_in_every_edition() {
+        let rel_target = |va: u32, b: &[u8], at: usize| va.wrapping_add(at as u32 + 5).wrapping_add(i32::from_le_bytes(b[at + 1..at + 5].try_into().unwrap()) as u32);
+        let mut by_table = Vec::new();
+        for (name, text) in tables::EXE {
+            let t = load(text).unwrap();
+            let get = |id: &str| t.patch.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("{name}: no {id}")).clone();
+            let (a, b) = (get("Y7a"), get("Y7b"));
+            for p in [&a, &b] {
+                assert!(!p.optional && !p.keep_relocs, "{name}: {} is always applied", p.id);
+            }
+            let (ao, an) = (hex_bytes(&a.original).unwrap(), hex_bytes(&a.new).unwrap());
+            assert_eq!((ao.len(), an.len()), (6, 6), "{name}: Y7a");
+            assert_eq!(&ao[..2], &[0x0f, 0x84], "{name}: Y7a original is a je");
+            assert_eq!(&an[..2], &[0x0f, 0x84], "{name}: Y7a new is a je");
+            let jt = |b: &[u8]| a.va.wrapping_add(6).wrapping_add(i32::from_le_bytes(b[2..6].try_into().unwrap()) as u32);
+            let ret = jt(&ao);
+            assert_eq!(ret - jt(&an), 0xf1, "{name}: Y7a now lands on the timer, before the return");
+            assert_eq!(a.va + 0x8f, jt(&an), "{name}: Y7a timer address");
+            assert_eq!(b.va + 0x78, ret, "{name}: Y7b's block sits 0x78 before the routine's return");
+            let (bo, bn) = (hex_bytes(&b.original).unwrap(), hex_bytes(&b.new).unwrap());
+            assert_eq!((bo.len(), bn.len()), (56, 56), "{name}: Y7b");
+            assert_eq!(&bn[..5], &[0x83, 0x7b, 0x6c, 0x00, 0x74], "{name}: Y7b tests the length first");
+            assert_eq!(b.va + 6 + bn[5] as u32, ret, "{name}: Y7b returns where the original je did");
+            assert_eq!(&bn[6..24], &bo[..18], "{name}: Y7b keeps the current-picture store and the position");
+            assert_eq!((bo[48], bn[46]), (0xe8, 0xe8), "{name}: Y7b call");
+            assert_eq!(rel_target(b.va, &bn, 46), rel_target(b.va, &bo, 48), "{name}: Y7b calls the same routine");
+            assert_eq!(&bn[51..54], &[0x83, 0xc4, 0x10], "{name}: Y7b pops the draw's arguments");
+            assert!(bn[54..].iter().all(|&x| x == 0x90), "{name}: Y7b ends in nops");
+            by_table.push((a.va, a.new, b.va, b.original, b.new, a.effect, b.effect));
+        }
+        assert_eq!(by_table[1], by_table[2], "1.10 and GOG carry the same Y7");
+        assert_eq!((&by_table[0].5, &by_table[0].6), (&by_table[1].5, &by_table[1].6), "same effect in every table");
     }
 
     /// P6's two short jumps land where the design says: `jc` on the saturating MOV, `jns` past

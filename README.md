@@ -39,11 +39,22 @@ If you meet these requirements, you are ready to go! Follow these instructions t
 
 Use Revival and click **Play** any time you want to play.
 
+### Playing as the Cybrids
+
+Cybrids can be reverse engineered and deployed alongside your usual Hercs. This is experimental and off by default in **Settings**:
+
+- **EXPERIMENTAL: Buy and sell Cybrid Hercs in the Herc Bay** adds Cybrids to the game's own list of Hercs for sale. You can buy Cybrid variants IF you have destroyed one of that variant in a campaign fight, AND if your rank allows it. Only fights played with Revival 0.3.0 or later count.
+- **EXPERIMENTAL: Let me customize my Cybrids** allows you to customize your Cybrids. When off (default), a Cybrid's fitting cannot be changed. When on, you can change any part your rank allows EXCEPT the battery.
+
+Some screens have no picture for a Cybrid yet: the turning picture on the upgrade screen, and the pictures in the Herc Bay lists. I'm working on this now. It works on the CD 1.00, Sierra 1.1 and GOG editions, in single player only. Not tested in multiplayer yet.
+
 ## What this tool doesn't do
 
 - It doesn't include the game. You need the original CD, version 1.00 (the North American English release), or the GOG release. The French and German discs are not supported yet but I'm happy to add support for them if someone provides one.
 - It doesn't change the game's layout. The menus, the base screens, the briefings and the movies are made larger as they are, with black bars at the sides on a wide screen. Only the battle can use the extra width, when `Bigger battlefield` is on.
 - It doesn't do multiplayer. The modem and network play of 1996 is not restored.
+- Deploying Cybrids is for single-player campaigns. I haven't tested it in hot-seat or play-by-email games.
+- Cybrid turning picture and Herc Bay list pictures are currently blank, I'm working on this next.
 - It isn't code-signed, so Windows SmartScreen shows a warning the first time you run it. Click More info, then Run anyway.
 
 ## Privacy
@@ -112,7 +123,15 @@ Revival builds on the work of others:
 - The [Internet Archive](https://archive.org/details/CSTORM11_EXE), which keeps Sierra's 1.1 update file available. Revival downloads it from there only when you ask for the update.
 - The icon is [Missile mech](https://game-icons.net/1x1/lorc/missile-mech.html) by Lorc from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured green on a dark tile. The banner on the main screen is [Space Backgrounds 3](https://opengameart.org/content/space-backgrounds-3) by Rawdanitsu, released under CC0, darkened and tinted green. [`tools/make-art.sh`](tools/make-art.sh) builds both from [`resources/art/`](resources/art/).
 - The [GOG forum](https://www.gog.com/forum/missionforce_cyberstorm/screen_resolution_options) and [DxWnd](https://sourceforge.net/projects/dxwnd/) communities, and the [CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum), for the resolution behaviour and the game's own help text. Game manual opens the Museum's [web copy of the manual](https://www.corgo.org/cs-help/).
-
-Made with AI, under my direction. If you would rather use a patch made without AI, RBXIT is the one to get.
+- Playing as the Cybrids started with other people's work:
+  - [supeab](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/issues/2) suggested it and pointed me to the fan notes. Thank you!
+  - [The CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum) keeps this game's history alive and hosts those notes. [LeadProphet](https://github.com/LeadProphet) is the one who preserved them.
+  - Crow! wrote the notes in 2007, on hex editing a saved Herc into a Cybrid, building on Seraphim's study of the Cybrid models. With borg_down and siopaomanX of The Junkyard forums they also made the fan "v1.2" patch.
+  - What I used: Crow!'s notes told me the number the game gives each Cybrid, how a saved Herc is laid out, and which screens crashed.
+  - What Revival did on its own: the crash fixes, Cybrids in the game's own shop, the "destroy one first" rule, the parts lock and the Settings choices. None of the fans' files and no part of their v1.2 patch are in this project.
 
 Revival is released under the MIT licence; see [LICENSE](LICENSE). The same credits and every licence in full are on Revival's Credits screen and in `CREDITS-AND-LICENCES.txt` in the download.
+
+## AI disclosure
+
+I am a 20+ year software engineer. Under my design and direction I used frontier AI coding models to analyze, write, and test code. AI was not used to edit or generate any media (art, music, etc). If you would rather use a patch made without AI, I would highly suggest checking out [RBXIT](https://github.com/juanitogan/rbxit) by mj.Jernigan.

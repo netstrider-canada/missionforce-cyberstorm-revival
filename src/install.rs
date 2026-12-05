@@ -180,6 +180,10 @@ pub struct Plan {
     pub colour_cycling_fix: bool,
     /// Apply Sierra's official 1.1 update (step 3). Default off.
     pub official_update: bool,
+    /// Cybrids for sale in the Herc Bay (design leg 19, group S). Default off.
+    pub cybrids_for_sale: bool,
+    /// Cybrid refit (design leg 19, group L). Default off; only with `cybrids_for_sale`.
+    pub cybrid_refit: bool,
     /// The player's own `CSTORM11.EXE` ("I already have the patch file"), used instead of a download.
     pub update_file: Option<PathBuf>,
     /// Set to true from another thread to stop the install at the next file or step.
@@ -208,6 +212,8 @@ impl Plan {
             music_volume: settings.music_volume,
             colour_cycling_fix: settings.colour_cycling_fix,
             official_update: settings.official_update,
+            cybrids_for_sale: settings.cybrids_for_sale,
+            cybrid_refit: settings.cybrid_refit && settings.cybrids_for_sale,
             update_file: None,
             cancel: None,
         }
@@ -229,6 +235,8 @@ impl Plan {
             music_volume: self.music_volume,
             colour_cycling_fix: self.colour_cycling_fix,
             official_update: edition == UPDATE_TO,
+            cybrids_for_sale: self.cybrids_for_sale,
+            cybrid_refit: self.cybrid_refit && self.cybrids_for_sale,
             last_run: None,
         }
     }
@@ -255,6 +263,11 @@ pub struct GameOptions {
     pub music_volume: u32,
     /// P3.
     pub colour_cycling_fix: bool,
+    /// Design leg 19, group S: the Cybrid designs in the shop (cave A and the combined table).
+    pub cybrids_for_sale: bool,
+    /// Design leg 19, group L: cave L in its refit form (only the battery row of a player's Cybrid
+    /// stays shut) instead of its locked form. Honoured only with `cybrids_for_sale`.
+    pub cybrid_refit: bool,
 }
 
 impl From<&Plan> for GameOptions {
@@ -269,6 +282,8 @@ impl From<&Plan> for GameOptions {
             music: p.music,
             music_volume: p.music_volume.min(100),
             colour_cycling_fix: p.colour_cycling_fix,
+            cybrids_for_sale: p.cybrids_for_sale,
+            cybrid_refit: p.cybrid_refit && p.cybrids_for_sale,
         }
     }
 }
@@ -285,6 +300,8 @@ impl From<&Settings> for GameOptions {
             music: s.music,
             music_volume: s.music_volume.min(100),
             colour_cycling_fix: s.colour_cycling_fix,
+            cybrids_for_sale: s.cybrids_for_sale,
+            cybrid_refit: s.cybrid_refit && s.cybrids_for_sale,
         }
     }
 }
@@ -1738,10 +1755,13 @@ fn step_exe(ctx: &mut Ctx, e: &Edition, opts: &GameOptions) -> Result<StepReport
     let o = *opts;
     let (mut bytes, notes) = patched_pe(&src, &e.exe_patches, &move |p: &Patch| exe_patch_selected(p, &o))?;
     let map = cave::EngineMap::from_table(&patch::load(table_text(&e.exe_patches)?)?)?;
-    cave::apply(&mut bytes, opts.smooth, &map)?;
+    cave::apply(&mut bytes, opts.smooth, opts.cybrids_for_sale, opts.cybrid_refit, &map)?;
     r.notes.extend(notes);
     let look = if opts.smooth { "smoothed" } else { "sharp" };
     r.notes.push(format!("picture: fit, {look} (code cave section {}, imports {})", cave::SECTION_NAME, cave::DLL_NAME));
+    let shop = if opts.cybrids_for_sale { "on" } else { "off" };
+    let parts = if opts.cybrid_refit && opts.cybrids_for_sale { "refit (battery locked)" } else { "locked" };
+    r.notes.push(format!("Cybrid defeat record on; Cybrids for sale {shop}; a player's Cybrid parts {parts}"));
     // The executable imports the helper, so it is written with every rebuild of the executable.
     let (dll, from) = csfit_bytes()?;
     write_file(&ctx.game.join(cave::DLL_NAME), &dll)?;

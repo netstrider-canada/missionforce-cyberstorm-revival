@@ -113,6 +113,141 @@ new = "ff 15 04 5a 4a 00"
 effect = "Sierra's own call is put back where GOG resets the desktop's display mode at exit."
 keep_relocs = true
 
+# Group F (design leg 19, docs/investigation/leg19-design.md): fixes for a player-owned Cybrid,
+# applied always, whatever the Revival choices say, so a saved game holding Cybrids never crashes.
+# Every original below was re-read from this edition's exe on 2026-12-03 and every result
+# disassembled; the facts are leg 19d's (docs/investigation/leg19d-cybrid-design-probe.md).
+#
+# Y1: battle set-up (FUN_0046ab2e, logic\lgen.c) accepts a unit only for chassis 1 to 8 and shows
+# the "Problem!" box (line 808) for anything else, so a player's Cybrid (chassis 9 to 17) brings a box
+# at every mission launch. The change tests chassis 1 to 17 with one unsigned compare (the box
+# stays for 0 and above 17) and types the unit 0x11 + ((chassis - 1) & 7): chassis + 0x10 for 1 to
+# 8 as before, 0x11 to 0x18 for a Cybrid, which logic\ treats exactly like a human Herc (19d g).
+#   dec eax; cmp eax,0x10; jbe ok; <the box, unchanged>; ok: lea eax,[edi-1]; and al,7; add al,0x11
+[[patch]]
+id = "Y1"
+va = 0x0046ab6c
+original = "83 f8 01 7c 05 83 f8 08 7e 14 6a 00 68 28 03 00 00 68 ec 3c 4a 00 e8 19 2a 01 00 83 c4 0c 8d 47 10"
+new = "48 83 f8 10 76 14 6a 00 68 28 03 00 00 68 ec 3c 4a 00 e8 1d 2a 01 00 83 c4 0c 8d 47 ff 24 07 04 11"
+effect = "Battle set-up takes a player's Cybrid (chassis 9 to 17) with no error box and types it as a fighting unit."
+
+# Y2a: the Herc Upgrade screen opens DMGHRC<chassis>.BMX, the turning wireframe; the game ships it
+# for chassis 1 to 8 only. When the open fails it shows the shell\hbupgrad.c box (#262) and goes
+# on to read the file's length (io\file.c box #170) and then faults. The change replaces the box
+# call: with eax 0 it zeroes the length (+0x6c) and buffer (+0x68) and jumps past the length and
+# allocate calls to 0041960b (also past the +0x90 store, which only that routine
+# reads, after its length test). The per-frame stream routine returns at once when the length is 0,
+# so no wireframe is drawn; a human Herc's path (the open succeeds) is untouched (19d e.1).
+[[patch]]
+id = "Y2a"
+va = 0x004195d1
+original = "50 68 06 01 00 00 68 28 ed 48 00 e8 bf 3f 06 00 83 c4 0c"
+new = "89 43 6c 89 43 68 eb 32 90 90 90 90 90 90 90 90 90 90 90"
+effect = "The Herc Upgrade screen opens for a Cybrid with no error box and no wireframe when the game has no wireframe picture for it."
+
+# Y2b: leaving the upgrade screen frees the buffer when it is not 0 and then closes the file,
+# which boxes (io\file.c #140) when the file never opened. The je that skips the free now skips
+# the close as well, so an unopened wireframe is neither freed nor closed (19d e.1).
+[[patch]]
+id = "Y2b"
+va = 0x00419890
+original = "74 09"
+new = "74 15"
+effect = "Leaving the Herc Upgrade screen does not close a wireframe file that never opened."
+
+# Y3a: Manage Hercs draws the highlighted Herc's picture from DMGHRC.BMX as entry (chassis), with no
+# check against the file's 9 entries, so a Cybrid draws picture bytes as a table entry
+# (pack\unpack.c #63 boxes, then a fault). The change compares the index with the set's count
+# (its first dword) and draws nothing when it is not below it; the times-12 becomes two lea so it
+# fits in place, and the skip drops the two arguments already pushed (19d e.2).
+#   mov eax,[ebx+0x4c]; cmp edx,[eax]; jae skip; lea edx,[edx+edx*2]; lea eax,[eax+edx*4+4];
+#   push eax; push <screen>; call <draw>; add esp,0x10; jmp over; skip: add esp,8
+[[patch]]
+id = "Y3a"
+va = 0x0041869d
+original = "31 d2 8a 94 03 4f 02 00 00 4a 89 d0 c1 e0 02 29 d0 89 c2 c1 e2 02 8b 43 4c 83 c0 04 01 d0 50 68 88 38 51 00 e8 2a 39 06 00 83 c4 10"
+new = "31 d2 8a 94 03 4f 02 00 00 4a 8b 43 4c 3b 10 73 17 8d 14 52 8d 44 90 04 50 68 88 38 51 00 e8 30 39 06 00 83 c4 10 eb 04 83 c4 08 90"
+effect = "Manage Hercs draws no picture, instead of a broken one, for a Herc with no list picture."
+
+# Y3b: Purchase New Herc, the hovered row's picture from SHELLHRC.BMX: the same bound (19d e.2).
+[[patch]]
+id = "Y3b"
+va = 0x004170a4
+original = "31 c0 8a 83 d2 0f 00 00 31 d2 8a 94 03 9a 07 00 00 89 d0 c1 e0 02 29 d0 89 c2 c1 e2 02 8b 43 4c 83 c0 04 01 d0 50 68 88 38 51 00 e8 1c 4f 06 00 83 c4 10"
+new = "31 c0 8a 83 d2 0f 00 00 31 d2 8a 94 03 9a 07 00 00 8b 43 4c 3b 10 73 17 8d 14 52 8d 44 90 04 50 68 88 38 51 00 e8 22 4f 06 00 83 c4 10 eb 04 83 c4 08 90"
+effect = "Purchase New Herc draws no picture, instead of a broken one, for a hovered design with no list picture."
+
+# Y3c: the Purchase screen's redraw (FUN_004162a9 on 1.00) draws the highlighted row's SHELLHRC.BMX
+# picture with the same unbounded index; an Arachnus row brought two unpack.c boxes and a fault
+# (19d h.1). The same bound, built in place by the Y3a pattern over the 47 bytes up to the call and
+# the call's own add esp,0x10 (50 bytes); the index stays in esi, which the routine does not read
+# again before it restores it. The picture 0 draw before it is left as it is.
+[[patch]]
+id = "Y3c"
+va = 0x00416e14
+original = "31 c0 8a 83 d2 0f 00 00 0f b6 b4 03 9a 07 00 00 89 f0 c1 e0 02 29 f0 89 c6 c1 e6 02 8b 43 4c 83 c0 04 01 f0 50 68 88 38 51 00 e8 ad 51 06 00 83 c4 10"
+new = "31 c0 8a 83 d2 0f 00 00 0f b6 b4 03 9a 07 00 00 8b 43 4c 3b 30 73 17 8d 34 76 8d 44 b0 04 50 68 88 38 51 00 e8 b3 51 06 00 83 c4 10 eb 04 83 c4 08 90"
+effect = "The Purchase screen's redraw draws no picture, instead of a broken one, for a highlighted design with no list picture."
+
+# Y3d: the sibling list screen (FUN_00416e27 on 1.00) draws SHELLHRC.BMX entry [ebx+0xfd3] with the
+# same unbounded index (19d h.1). The same bound by the Y3a pattern over the 37 bytes up to the
+# call and its add esp,0x10 (40 bytes); the index load becomes one movzx to make the room. A search
+# of every call of the picture-draw routine found no other unbounded SHELLHRC.BMX or DMGHRC.BMX
+# draw (the battle's Herc Damage view already bounds its index).
+[[patch]]
+id = "Y3d"
+va = 0x00417972
+original = "31 d2 8a 93 d3 0f 00 00 89 d0 c1 e0 02 29 d0 c1 e0 02 8b 53 4c 83 c2 04 01 d0 50 68 88 38 51 00 e8 59 46 06 00 83 c4 10"
+new = "0f b6 93 d3 0f 00 00 8b 43 4c 3b 10 73 17 8d 14 52 8d 44 90 04 50 68 88 38 51 00 e8 5e 46 06 00 83 c4 10 eb 03 83 c4 08"
+effect = "The second Herc list screen draws no picture, instead of a broken one, for a Herc with no list picture."
+
+# Y4: the Shields panel (the twin of 1.00 FUN_00442578) draws picture facing + 6 of the selected unit's set; a
+# human Herc's set has 12 pictures, a Cybrid's 6, so a Cybrid brings the sim\animfluf.c box (#86)
+# and a fault. The change asks for picture facing + count - 6 (unchanged for 12 pictures, facing for
+# 6), repacked in place: the pushes come first, push 0 becomes push esi (0 here), the copy's edi
+# is the &copy argument, and the count is read through esi before the two movsd (19d f.1).
+[[patch]]
+id = "Y4"
+va = 0x00444d2a
+original = "8d 7d f4 be d0 24 4d 00 a5 a5 6a 50 6a 50 6a 00 a1 a8 1e 4d 00 83 c0 10 50 a1 a4 1e 4d 00 83 c0 18 50 8b 45 14 8b 40 54 83 c0 06 50 8d 45 f4 50"
+new = "6a 50 6a 50 56 a1 a8 1e 4d 00 83 c0 10 50 a1 a4 1e 4d 00 83 c0 18 50 8d 7d f4 be d0 24 4d 00 8b 16 8b 45 14 8b 40 54 03 02 83 e8 06 50 57 a5 a5"
+effect = "The Shields panel draws a Cybrid's own picture instead of reading past its six-picture set."
+
+# Y5: the shop's design builder stores each design's Overview text pointer from the string-pool
+# lookup, which returns 0 when the text is missing; the Purchase screen draws that pointer and
+# faults on 0. The row arithmetic folds into one imul, which frees the room to store the game's
+# own empty string (0048b6a4) instead of 0 (19d i.6).
+[[patch]]
+id = "Y5"
+va = 0x00441649
+original = "8b 94 24 80 02 00 00 89 d3 c1 e3 02 29 d3 c1 e3 03 01 d3 a1 38 93 4c 00 89 0c 03 6a 01 8b 8c 24 4c 02 00 00 51 68 18 1e 51 00 e8 d8 ac 03 00 83 c4 0c 8b 15 38 93 4c 00 89 44 1a 04"
+new = "6b 9c 24 80 02 00 00 19 a1 38 93 4c 00 89 0c 03 6a 01 8b 8c 24 4c 02 00 00 51 68 18 1e 51 00 e8 e3 ac 03 00 83 c4 0c 85 c0 75 05 b8 a4 b6 48 00 8b 15 38 93 4c 00 89 44 1a 04 90 90"
+effect = "A shop design with no Overview text shows an empty Overview instead of crashing the Purchase screen."
+
+# Y7a, Y7b: the upgrade screen cleans its right-hand part (x 248 to 639) only inside the routine
+# that draws the turning wireframe, which leaves at its first test when there is no wireframe
+# (Y2a), so for a Cybrid the copy of the clean background is skipped with the draw and the game's
+# own "not enough credits" box and the ends of the wide Repair buttons stay on screen. Y7a sends
+# the no-wireframe path to the routine's timer instead of its return, so it runs the game's own
+# timer, clip, background copy and present mark every 83 ms; Y7b tests the length again before
+# the draw and returns when it is 0 (the times-12 as two lea makes the room). A human Herc's path
+# is unchanged (leg 19i, E1).
+#   Y7a: je <return> -> je <timer>
+#   Y7b: cmp dword [ebx+0x6c],0; je <return>; then the original draw
+[[patch]]
+id = "Y7a"
+va = 0x00419d5f
+original = "0f 84 7a 01 00 00"
+new = "0f 84 89 00 00 00"
+effect = "A Cybrid's Herc Upgrade screen is cleaned as a human Herc's is, so the credits box and the Repair buttons' ends do not stay drawn."
+
+[[patch]]
+id = "Y7b"
+va = 0x00419e67
+original = "8d 83 94 00 00 00 a3 e8 38 51 00 6a 0a 68 04 01 00 00 8b 83 8c 00 00 00 8b 7b 74 89 fe c1 e6 02 29 fe c1 e6 02 83 c0 04 01 f0 50 68 88 38 51 00 e8 54 21 06 00 83 c4 10"
+new = "83 7b 6c 00 74 72 8d 83 94 00 00 00 a3 e8 38 51 00 6a 0a 68 04 01 00 00 8b 83 8c 00 00 00 8b 73 74 8d 34 76 8d 44 b0 04 50 68 88 38 51 00 e8 56 21 06 00 83 c4 10 90 90"
+effect = "A Cybrid's Herc Upgrade screen is cleaned as a human Herc's is, so the credits box and the Repair buttons' ends do not stay drawn."
+
 # Picture fit (P4, design leg 14): engine map and sites, re-derived from the target file by the
 # tool. stretch_fn, imp_get_client_rect and imp_wsprintf are unused since leg 14 and kept so the
 # three tables stay alike.
@@ -186,3 +321,50 @@ original = "2e ff 15 14 54 51 00"
 id = "V2"
 va = 0x004751fe
 original = "2e ff 15 14 54 51 00"
+
+# Playing as the Cybrids (design leg 19, docs/investigation/leg19-design.md; facts leg 19d parts
+# b, c, a, i): what caves K and A (src/cave.rs, in Revival's added section after the picture-fit
+# caves and table) and the shop's combined design table use on this edition, and the sites they
+# are reached from. Y6, the defeat record, is always applied: the kill site's last 12 bytes become
+# a call to cave K, which sets item (chassis - 8) of the availability set in the live career state
+# gs when the dead unit is the computer's, then shows the game's message as before. Group S is
+# applied only with the Revival setting cybrids_for_sale: the two shop_calls (the shop builder's
+# availability tests) call cave A instead, and every table_ref's address operand (the player
+# design table) is repointed to the combined table built at patch time from this file (the player
+# records, then the enemy table's Cybrid records with their header bytes zeroed). The battle
+# template read of the player table is deliberately not listed. Every original below was read from
+# this edition's exe by a script on 2026-12-03 and is checked again before anything is written.
+[cybrid]
+gs = 0x004c934c
+computer_side = 0x004d2dea
+test_bit = 0x0043d152
+set_bit = 0x0043d1a6
+message = 0x0046cbc6
+player_table = 0x0049e9b8
+enemy_table = 0x0049efcc
+cybrid_records = 51
+kill_site = { va = 0x0045c76c, original = "6a 0a 68 a2 01 00 00 e8 4e 04 01 00" }
+kill_resume = 0x0045c77b
+shop_calls = [
+    { va = 0x004414b0, original = "e8 9d bc ff ff" },
+    { va = 0x00441615, original = "e8 38 bb ff ff" },
+]
+table_refs = [
+    { va = 0x004414e8, original = "83 b8 b8 e9 49 00 00" },
+    { va = 0x004414f1, original = "05 b8 e9 49 00" },
+    { va = 0x004416b4, original = "05 b8 e9 49 00" },
+    { va = 0x00441742, original = "83 b8 b8 e9 49 00 00" },
+    { va = 0x00441757, original = "8d b0 b8 e9 49 00" },
+    { va = 0x00441774, original = "05 b8 e9 49 00" },
+    { va = 0x004418fc, original = "8d b0 b8 e9 49 00" },
+    { va = 0x00441b88, original = "05 b8 e9 49 00" },
+    { va = 0x00441c57, original = "8b b8 b8 e9 49 00" },
+    { va = 0x00441c7f, original = "05 b8 e9 49 00" },
+]
+# Group L, the parts lock (leg 19d d.1, d.2), always applied: the store of the clicked row at the
+# start of the routine that opens Available Components on the Herc upgrade screen calls cave L
+# instead, which refuses for a Cybrid (chassis 9 to 17; with cybrid_refit only its battery row).
+# chassis_base is the chassis byte of the screen's Herc 0 (Herc n: + n * 0x10b). Read from this
+# edition's exe on 2026-12-03 and checked again before anything is written.
+lock_site = { va = 0x0041bcb8, original = "89 83 e3 03 00 00" }
+chassis_base = 0x004aa175

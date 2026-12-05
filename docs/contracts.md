@@ -112,14 +112,39 @@ original byte first: site A (`CALL caveA; JMP 004726a9` + NOPs over 43 bytes at 
 `CALL cave` + NOP sites B 004728ef (8), E1 00471b61 (10), E2 00471b72 (10), H1 00470bad (7), H2
 00470c0f (7), and `CALL [slot]` sites C 0047afde (6, `fit_blit`), V1 0046f85a and V2 0046f67a
 (7 each, `fit_movie`) (1.00 addresses; each edition's table names its own). Relocation entries
-inside all nine are neutralised. The fixed patches P6, P7, P8 (the mouse mapping) and M1 (Help >
-Contents opens the web manual, leg 17) live in the table and are applied before the cave.
+inside all nine are neutralised. The fixed patches P6, P7, P8 (the mouse mapping), M1 (Help >
+Contents opens the web manual, leg 17) and group F Y1 to Y5 and Y7 (a player's Cybrid: battle set-up,
+the upgrade screen and its repaint, the list pictures, the Shields panel and an empty Overview;
+leg 19) live in
+the table and are applied before the cave.
+
+Design leg 19 (`docs/investigation/leg19-design.md`) adds a Cybrid part after the picture-fit
+part, which keeps its offsets (caves from 0, the CSF1 table at 0x100, 0x140 bytes): cave K (the
+defeat record) at 0x140, always, called from site Y6 (the kill site's last 12 bytes, `call caveK;
+jmp` past the `add esp,8`); and, only with `cybrids_for_sale`, cave A (the shop's availability
+test) at 0x180, called from the shop builder's two test calls, and the combined design table at
+0x200 (23 player records, the enemy table's Cybrid records with header bytes zeroed, a zero
+record; built from the player's own exe and refused on a wrong count), named by the ten
+player-table references. Each edition's `[cybrid]` table map lists the addresses and sites
+(`EngineMap::cybrid`). Group L follows everything else, always: cave L (the parts lock), at
+0x180 with the shop off and at the first 4-byte boundary after the design table with it on
+(`cave_l_off`), called from site L (`mov [ebx+0x3e3],eax` near the start of the routine that opens
+Available Components on the Herc upgrade screen; 1.00 `0041b1c4`, 1.10/GOG `0041bcb8`), in its
+locked form (39 bytes: a player's Cybrid opens no parts list) or, with `cybrid_refit` and
+`cybrids_for_sale`, its refit form (54 bytes: only the row whose slot is 6, the battery, opens
+nothing). Nothing before cave L moves, and the section never passes `SECTION_MAX` (0x1000), so the
+import section and its slots stay put.
 
 ```rust
-pub fn apply(bytes: &mut Vec<u8>, smooth: bool, map: &EngineMap) -> Result<()>;
-pub fn assemble(smooth: bool, cave_va: u32, e: &Engine, s: &Slots) -> (Vec<u8>, Layout); // pure
+pub fn apply(bytes: &mut Vec<u8>, smooth: bool, cybrids_for_sale: bool, cybrid_refit: bool, map: &EngineMap) -> Result<()>;
+pub fn assemble(smooth: bool, cave_va: u32, e: &Engine, s: &Slots) -> (Vec<u8>, Layout); // pure, the 0x140-byte picture-fit part
+pub fn assemble_cybrid(cave_va: u32, c: &Cybrid, design_table: Option<&[u8]>) -> Vec<u8>; // pure, from 0x140
+pub fn design_table(player: &[u8], enemy: &[u8], cybrid_records: usize) -> Result<Vec<u8>>; // S1
+pub fn cave_l_off(design_len: Option<usize>) -> usize; // where cave L sits
+pub fn assemble_cave_l(va: u32, c: &Cybrid, refit: bool) -> Vec<u8>; // pure, group L
 pub fn table_bytes(smooth: bool, e: &Engine) -> [u8; 0x40];
-impl EngineMap { pub fn ranges(&self) -> Vec<(u32, u32)>; } // the nine patched ranges
+impl EngineMap { pub fn ranges(&self) -> Vec<(u32, u32)>; } // the nine picture-fit ranges
+impl Cybrid { pub fn ranges(&self, shop: bool) -> Vec<(u32, u32)>; } // Y6, plus S2/S3 with the shop
 ```
 
 `Pe::add_import(bytes, dll, names) -> Result<Vec<u32>>` (`src/pe.rs`) returns each new import
@@ -190,7 +215,15 @@ the second fails); `restart` starts it with `--updated-from <old>`. The test hoo
 
 ## settings (`src/settings.rs`), logging (`src/logging.rs`), report (`src/report.rs`), ui (`src/ui/`)
 
-Per design D6, D8, D9 and D3. `ui` owns `resources/dialogs.rc` (templates IDD_WELCOME,
+Per design D6, D8, D9 and D3. `Settings` (`launcher.toml`) also carries design leg 19's two
+Cybrid choices, `cybrids_for_sale` (group S in the rebuilt exe) and `cybrid_refit`, both `false`
+by default, both left `false` by `Settings::recommended()`, and `normalise()` (run by `load`)
+forces `cybrid_refit` off while `cybrids_for_sale` is off. `Plan` and `GameOptions` carry them
+through to `install::step_exe` (`GameOptions::cybrids_for_sale`, `GameOptions::cybrid_refit`,
+the latter honoured only with the first). The Settings dialog shows them in its "Cybrids" group
+(`IDC_SET_CYBRIDS`, `IDC_SET_CYBRID_REFIT`; the second enabled only while the first is ticked and
+cleared when it is unticked); Save writes both and rebuilds the game, and Use recommended settings
+clears both. `ui` owns `resources/dialogs.rc` (templates IDD_WELCOME,
 IDD_INSTALL, IDD_SETTINGS, IDD_PLAY, IDD_REPORT, IDD_REMOVE, IDD_CREDITS), `resources/app.rc` (includes dialogs.rc, the
 icon and the manifest), `resources/app.manifest` (asInvoker, PerMonitorV2, longPathAware,
 common-controls v6). Control ids in `src/ui/ids.rs`, shared with the `.rc` through the hand-written

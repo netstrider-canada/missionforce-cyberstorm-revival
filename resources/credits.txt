@@ -18,6 +18,16 @@ THANKS
 
 RBXIT by mj.Jernigan (juanitogan), https://github.com/juanitogan/rbxit, the existing CyberStorm patch whose write-ups of the sound formats and the save crash showed the way. His code is not in this project but he was the inspiration for this project. The GOG forum, DxWnd and CyberStorm Museum communities, for the resolution behaviour and the game's own help text; the Museum's web copy of the manual (https://www.corgo.org/cs-help/) is what Revival's Game manual button opens.
 
+Playing as the Cybrids started with other people's work. supeab suggested it and pointed me to the fan notes. Thank you!
+
+The CyberStorm Museum (https://github.com/TeamCorgo/The-CyberStorm-Museum) keeps this game's history alive and hosts those notes. LeadProphet is the one who preserved them.
+
+Crow! wrote the notes in 2007, on hex editing a saved Herc into a Cybrid, building on Seraphim's study of the Cybrid models. With borg_down and siopaomanX of The Junkyard forums they also made the fan "v1.2" patch.
+
+What I used: Crow!'s notes told me the number the game gives each Cybrid, how a saved Herc is laid out, and which screens crashed.
+
+What Revival did on its own: the crash fixes, Cybrids in the game's own shop, the "destroy one first" rule, the parts lock and the Settings choices. None of the fans' files and no part of their v1.2 patch are in this project.
+
 {music}Personal thank you to Jeroen Tel (WAVE), who graciously allowed me to use the music you hear in the launcher. I used to loop while going to sleep as a kid, now I'm sharing it with you today with his blessing.
 
 ARTWORK

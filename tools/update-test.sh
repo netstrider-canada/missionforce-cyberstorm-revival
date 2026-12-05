@@ -94,10 +94,11 @@ install() {
 }
 
 # The pinned builds, sharp with the default options (1.00: tests/install_pure.rs; all three recorded
-# 2026-11-27 by the unit tests with leg 17's M1 on leg 14's fit zoom).
-EXE_110_F1="3f56b5707cc44bcc7032621e9b42baafcf9688de5957eaff93af0847bfc4e39d"
-EXE_100_F1="9bbeb5e9fe2e4b90b0d0cd498487af6208350199883632b859cfe14d73d9041c"
-EXE_GOG_F1="02a0fe3f4d3df69996d62fba082bbd81eddadd7daa1d361e691feb8f582d478a"
+# 2026-12-04 by the unit tests with leg 19's group F (Y1 to Y5 and Y7), defeat record and parts lock on leg 17's M1 and leg 14's
+# fit zoom).
+EXE_110_F1="5cd921ed13a1942f7465de7c54ab68413ae7f929a60472ea0f4e06b83e1e3207"
+EXE_100_F1="40b7e5fb94a56ad0dae7fb9dcb59ab80d481a974f02c95a67b7830f790d2a5ed"
+EXE_GOG_F1="d48e0b948f62430b254a0e15300269d9c7de6af7ccf07477e34a20bb0c58de99"
 UPDATE_SHA="31535714508f04002fe8f8d0268fb6f17483f2aa723ade34a8caff9b48ad2c30"
 
 echo "== 0. set-up"

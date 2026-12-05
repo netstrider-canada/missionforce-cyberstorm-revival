@@ -6,7 +6,7 @@
 # Usage: DISPLAY=:96 tools/settings-test.sh
 #   Needs the lane prefix from `tools/wine-lane.sh setup` (disc on D:), Wine's own desktop OFF
 #   (`tools/wine-lane.sh desktop off`), a virtual screen with a window manager on $DISPLAY (Xvfb
-#   plus openbox), xdotool, wmctrl, ImageMagick's import, and a built launcher. Refuses to run over an
+#   plus openbox), xdotool, wmctrl, ImageMagick's import, and a built launcher (LAUNCHER picks another build). Refuses to run over an
 #   existing Revival install, its data folder or C:\Games in the prefix.
 # Checks (each prints ok or FAIL):
 #   1. Install from the disc finishes.
@@ -27,7 +27,7 @@ set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all}
 : "${DISPLAY:?set DISPLAY to a virtual screen with a window manager, e.g. DISPLAY=:96}"
-EXE="$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe"
+EXE=${LAUNCHER:-$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe}; export LAUNCHER="$EXE"
 C="$WINEPREFIX/drive_c"; U="$C/users/$USER"; DATA="$U/AppData/Local/CyberStormRevival"
 G="$C/Games/CyberStorm"; TOML="$G/launcher.toml"
 # REVIVAL matches Welcome and Play (Play's title has no version).

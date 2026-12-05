@@ -224,7 +224,8 @@ fn exe_patch_selection() {
         table.patch.iter().filter(|p| exe_patch_selected(p, o)).map(|p| p.id.clone()).collect()
     };
     let mut o = GameOptions::from(&Settings::default());
-    let always = ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8", "M1"];
+    // Group F (leg 19, Y1 to Y5 and Y7) is applied whatever the options say.
+    let always = ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8", "M1", "Y1", "Y2a", "Y2b", "Y3a", "Y3b", "Y3c", "Y3d", "Y4", "Y5", "Y7a", "Y7b"];
     let with = |first: &[&str]| -> Vec<String> { first.iter().chain(always.iter()).map(|s| s.to_string()).collect() };
     assert_eq!(ids(&o), with(&["P1", "P3", "P5"]));
     o.colour_cycling_fix = false;
@@ -711,8 +712,9 @@ fn folder_hashes(dir: &Path) -> Vec<(String, String)> {
 
 /// The patched executable for each look (sharp, smoothed) with the default options (P1, P3, P5,
 /// P6, P7, P8, M1 and the cave with the CSFIT.DLL import), built exactly as step 8 builds it, must
-/// hash to the reference recorded on 2026-11-27 (leg 17: M1, Help > Contents opens the web manual;
-/// before it, leg 14's fit zoom of 2026-11-25; the 0.1.0 references were for scales 1, 2 and 3). A change here means the table or the cave changed:
+/// hash to the reference recorded on 2026-12-04 (leg 19 group F: Y1 to Y5 and Y7, the fixes for a
+/// player's Cybrid, and Y6 with cave K, the defeat record, and group L with cave L, the parts lock; with the Cybrid shop on, also S1 to S3, and with refit cave L's refit form; before it, 2026-11-27, leg 17's M1, and leg 14's fit zoom of 2026-11-25; the
+/// 0.1.0 references were for scales 1, 2 and 3). A change here means the table or the cave changed:
 /// update on purpose. The 1.00 DLL with D1 and D2 is pinned the same way.
 #[test]
 #[ignore = "needs CYBERSTORM_PRISTINE pointing at a copy of the disc"]
@@ -724,16 +726,36 @@ fn reference_exe_hashes() {
     let table = patch::load(patch::tables::CSTORM_1_00A_EN).unwrap();
     let o = GameOptions::from(&Settings::default());
     let select = |p: &patch::Patch| exe_patch_selected(p, &o);
-    let reference = [(false, "9bbeb5e9fe2e4b90b0d0cd498487af6208350199883632b859cfe14d73d9041c"), (true, "cf24e170a8db7c651c80ce30def69ffe68e2f56918c3a9aba90d541255d21b4c")];
+    // (smooth, cybrids_for_sale, cybrid_refit, sha256): leg 19's Cybrid choices off/off (the
+    // default), shop on with the parts locked, and shop on with refit; refit without the shop is
+    // built as off/off (checked below).
+    let reference = [
+        (false, false, false, "40b7e5fb94a56ad0dae7fb9dcb59ab80d481a974f02c95a67b7830f790d2a5ed"),
+        (true, false, false, "68e0a324542d4723afda591dd17d9b03507a21016cb74644463cea36420422e0"),
+        (false, true, false, "df8caa4b9ed1ecef3ae36607faaffcb4b823ecbb313085797b4abe3bb23cb47f"),
+        (false, true, true, "b01cf87821a3fddfdbf32f1bcca801de52f41b922cfaf9785dd01078e5a1efc0"),
+    ];
     let map = cave::EngineMap::from_table(&table).unwrap();
-    for (smooth, want) in reference {
+    for (smooth, shop, refit, want) in reference {
         let mut b = pristine.clone();
         let pe = pe::Pe::parse(&b).unwrap();
         patch::apply(&pe, &mut b, &table, &select).unwrap();
         pe.neutralise_relocs(&mut b, &patch::ranges(&table, &select)).unwrap();
-        cave::apply(&mut b, smooth, &map).unwrap();
-        println!("1.00a-en smooth={smooth} sha256 {}", editions::sha256_hex(&b));
-        assert_eq!(editions::sha256_hex(&b), want, "smooth {smooth}");
+        cave::apply(&mut b, smooth, shop, refit, &map).unwrap();
+        println!("1.00a-en smooth={smooth} shop={shop} refit={refit} sha256 {}", editions::sha256_hex(&b));
+        if let Some(dd) = std::env::var_os("CYBERSTORM_DUMP") {
+            std::fs::write(PathBuf::from(dd).join(format!("1.00a-en-{}-shop{}-refit{}.exe", if smooth { "smooth" } else { "sharp" }, u8::from(shop), u8::from(refit))), &b).unwrap();
+        }
+        assert_eq!(editions::sha256_hex(&b), want, "smooth {smooth} shop {shop} refit {refit}");
+    }
+    // Refit without the shop is the off/off build.
+    {
+        let mut b = pristine.clone();
+        let pe = pe::Pe::parse(&b).unwrap();
+        patch::apply(&pe, &mut b, &table, &select).unwrap();
+        pe.neutralise_relocs(&mut b, &patch::ranges(&table, &select)).unwrap();
+        cave::apply(&mut b, false, false, true, &map).unwrap();
+        assert_eq!(editions::sha256_hex(&b), reference[0].3, "refit without the shop");
     }
     // The DLL with D1 and D2, built exactly as step 6 builds it (recorded 2026-11-27, leg 15).
     const DLL_REFERENCE_100: &str = "5fbb78fd5a1218ead84e70d59be530151e2a617bc92c421d6616e2acffd40a25";
@@ -1123,18 +1145,27 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
             std::fs::write(f, &p.bytes).unwrap();
         }
     }
-    // Reference builds recorded on 2026-11-27 (leg 17: M1 added to leg 14's fit zoom), for the sharp
+    // Reference builds recorded on 2026-12-04 (leg 19's group F, Y1 to Y5 and Y7, and the defeat record
+    // Y6 with cave K, added to leg 17's M1 and leg 14's fit zoom), for the sharp
     // (false) and smoothed (true) looks. A change here means a table or the cave changed: update
     // on purpose.
     let reference: &[(&str, Music, bool, &str)] = &[
-        ("1.10a-en", Music::Tracks, false, "3f56b5707cc44bcc7032621e9b42baafcf9688de5957eaff93af0847bfc4e39d"),
-        ("1.10a-en", Music::Tracks, true, "37d891ad6b0eb7e608fe1bda1417f86db6299716bc5506dee3f087776beca467"),
-        ("1.10a-en", Music::Off, false, "ed67fce411f1488b9601cf548179f5bf85cca4b69010049623b66fb00b18e38f"),
-        ("1.10a-en", Music::Off, true, "8d0896e533010e527b947b5923b36f5930a6479ff2e0518e4b901fe5e3427e2b"),
-        ("gog-1.1-en", Music::Tracks, false, "02a0fe3f4d3df69996d62fba082bbd81eddadd7daa1d361e691feb8f582d478a"),
-        ("gog-1.1-en", Music::Tracks, true, "dd427fc76ed3474233b9dda9aa0773351e2dbcc57a32eb594fab7d2fb3f80471"),
-        ("gog-1.1-en", Music::Off, false, "f9f0ff4d9db471cf16c9abcb107c64e5f3beb5705f95366a04a47cef7720db1d"),
-        ("gog-1.1-en", Music::Off, true, "9a1f4831fc48dde083d1e0c4788d4cbefaf85358a11249ff1a67e0b5d6748140"),
+        ("1.10a-en", Music::Tracks, false, "5cd921ed13a1942f7465de7c54ab68413ae7f929a60472ea0f4e06b83e1e3207"),
+        ("1.10a-en", Music::Tracks, true, "96ff6b8e88e1075da6733b6bc1ad6e3a876f5f27f114d3fe5cf93198e8e72d34"),
+        ("1.10a-en", Music::Off, false, "3594e6df676a81b27e7e84c342423a489f580a6684dd4bbecc07bec179371029"),
+        ("1.10a-en", Music::Off, true, "021fb6fa96f023517757a638fec6b4a61d77a686ba04cb48175504d62ba17980"),
+        ("gog-1.1-en", Music::Tracks, false, "d48e0b948f62430b254a0e15300269d9c7de6af7ccf07477e34a20bb0c58de99"),
+        ("gog-1.1-en", Music::Tracks, true, "d7433aa61d33bbd6f627a5e84edbc48c095f5f55ef7f701ed602b6a04d741dcb"),
+        ("gog-1.1-en", Music::Off, false, "6b9674a4151f3cd655f8267ad300ea96ffb59efff3ae462c63522da4103e1eb7"),
+        ("gog-1.1-en", Music::Off, true, "b521b53008420a0c4bbdcd24abe0fc076773e1a55f4f7b91670bd8a3beabd981"),
+    ];
+    // Leg 19's Cybrid shop on (cybrids_for_sale) with the parts locked, and with refit
+    // (cybrid_refit), Tracks, sharp: (edition, refit, sha256).
+    let shop_reference: &[(&str, bool, &str)] = &[
+        ("1.10a-en", false, "88228efd0478e3d3aaddfe9e0a271b799c7f1e04bf601bb624bcf1f77e6af2c7"),
+        ("1.10a-en", true, "e170a69895459f390ce8d971a412a474db78edbf8f8c705601635cc7302c4b55"),
+        ("gog-1.1-en", false, "2bead793be490b7c01ff682964e55a9cc90066d96ab685b35263726fdebef3e9"),
+        ("gog-1.1-en", true, "accf9edcf2b2076e47bea015dc23e02b57c385586fc9e66762a1799d5da64dcf"),
     ];
     // Both DLL builds are the same file: GOG's with G2, D1 and D2 is 1.10's with D1 and D2
     // (recorded 2026-11-27, leg 15: D2, the crash when Save or Open is pressed).
@@ -1158,7 +1189,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
                 let pe = pe::Pe::parse(&b).unwrap();
                 let applied = patch::apply(&pe, &mut b, &table, &select).unwrap();
                 pe.neutralise_relocs(&mut b, &patch::ranges(&table, &select)).unwrap();
-                cave::apply(&mut b, smooth, &map).unwrap();
+                cave::apply(&mut b, smooth, false, false, &map).unwrap();
                 let got = editions::sha256_hex(&b);
                 println!("{id} {music:?} smooth={smooth} applied {applied:?} sha256 {got}");
                 let want = reference.iter().find(|r| r.0 == id && r.1 == music && r.2 == smooth).unwrap().3;
@@ -1167,6 +1198,23 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
                 if let Some(d) = &dump {
                     std::fs::write(d.join(format!("{id}-{music:?}-{}.exe", if smooth { "smooth" } else { "sharp" })), &b).unwrap();
                 }
+            }
+        }
+        // Leg 19's Cybrid shop on (cybrids_for_sale), parts locked and refit, default options, sharp.
+        for refit in [false, true] {
+            let o = GameOptions { cybrids_for_sale: true, cybrid_refit: refit, ..GameOptions::from(&Settings::default()) };
+            let select = |p: &patch::Patch| exe_patch_selected(p, &o);
+            let mut b = exe.clone();
+            let pe = pe::Pe::parse(&b).unwrap();
+            patch::apply(&pe, &mut b, &table, &select).unwrap();
+            pe.neutralise_relocs(&mut b, &patch::ranges(&table, &select)).unwrap();
+            cave::apply(&mut b, false, true, refit, &map).unwrap();
+            let got = editions::sha256_hex(&b);
+            println!("{id} Tracks smooth=false shop=true refit={refit} sha256 {got}");
+            assert_eq!(got, shop_reference.iter().find(|r| r.0 == id && r.1 == refit).unwrap().2, "{id} shop on, refit {refit}");
+            checked += 1;
+            if let Some(d) = &dump {
+                std::fs::write(d.join(format!("{id}-Tracks-sharp-shop1-refit{}.exe", u8::from(refit))), &b).unwrap();
             }
         }
         let dtable = patch::load(table_text(&e.dll_patches).unwrap()).unwrap();
@@ -1180,7 +1228,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
             std::fs::write(dd.join(format!("{id}-CWARSDLL.DLL")), &d).unwrap();
         }
     }
-    assert!(checked == 4 || checked == 8, "{checked} builds checked");
+    assert!(checked == 6 || checked == 12, "{checked} builds checked");
 }
 
 // ----- leg 8: the first page identifies the source ------------------------------------------------

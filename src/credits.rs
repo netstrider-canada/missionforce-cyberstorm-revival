@@ -70,6 +70,12 @@ mod tests {
             "archive.org/details/CSTORM11_EXE",
             MANUAL_URL,
             "PRIVACY",
+            "supeab suggested it and pointed me to the fan notes. Thank you!",
+            "The CyberStorm Museum (https://github.com/TeamCorgo/The-CyberStorm-Museum) keeps",
+            "LeadProphet is the one who preserved them.",
+            "Crow! wrote the notes in 2007",
+            "What I used:",
+            "None of the fans' files and no part of their v1.2 patch are in this project.",
             "I do not want your data",
         ] {
             assert!(TEXT.contains(must), "the credits do not contain {must}");

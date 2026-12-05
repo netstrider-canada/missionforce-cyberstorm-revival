@@ -1,7 +1,8 @@
 //! Screen 3, Settings (IDD_SETTINGS): full screen or window, sharp or smoothed pixels (the
 //! picture is always made as large as the screen or window allows, design leg 14), the bigger
 //! battlefield (extra terrain), hint position, intro, music and the colour-cycling fix, in plain
-//! words; Use recommended settings puts the starting values back in the controls. Save writes `launcher.toml`, then
+//! words, and the two experimental Cybrid choices (design leg 19: Cybrids for sale, and refit,
+//! which needs the first); Use recommended settings puts the starting values back in the controls. Save writes `launcher.toml`, then
 //! rebuilds the game folder from the pristine copy (`install::rebuild_game`) on a worker
 //! thread, because the patches are re-applied from scratch on every change (design D5).
 
@@ -49,6 +50,19 @@ impl SettingsScreen {
         win::set_check(h, IDC_SET_COLOUR_FIX, s.colour_cycling_fix);
         win::combo_select(h, IDC_SET_MUSIC, MUSIC_ROWS.iter().position(|r| r.0 == s.music).unwrap_or(0));
         win::set_text(h, IDC_SET_VOLUME, &s.music_volume.min(100).to_string());
+        win::set_check(h, IDC_SET_CYBRIDS, s.cybrids_for_sale);
+        win::set_check(h, IDC_SET_CYBRID_REFIT, s.cybrid_refit && s.cybrids_for_sale);
+        Self::follow_cybrids(h);
+    }
+
+    /// The refit box is enabled only while Cybrids for sale is ticked, and is cleared when it is
+    /// not (refit needs the shop: design leg 19).
+    fn follow_cybrids(h: HWND) {
+        let on = win::is_checked(h, IDC_SET_CYBRIDS);
+        if !on {
+            win::set_check(h, IDC_SET_CYBRID_REFIT, false);
+        }
+        win::enable(h, IDC_SET_CYBRID_REFIT, on);
     }
 
     /// Read the controls into the settings, then save and start the rebuild.
@@ -73,6 +87,8 @@ impl SettingsScreen {
         s.colour_cycling_fix = win::is_checked(h, IDC_SET_COLOUR_FIX);
         s.music = win::combo_selected(h, IDC_SET_MUSIC).and_then(|i| MUSIC_ROWS.get(i)).map_or(Music::Tracks, |r| r.0);
         s.music_volume = volume;
+        s.cybrids_for_sale = win::is_checked(h, IDC_SET_CYBRIDS);
+        s.cybrid_refit = s.cybrids_for_sale && win::is_checked(h, IDC_SET_CYBRID_REFIT);
         if let Err(e) = s.save() {
             win::error_box(Some(h), &format!("The settings could not be saved:\n\n{e}"));
             return;
@@ -92,7 +108,7 @@ impl SettingsScreen {
             return;
         }
         self.busy = true;
-        for id in [IDC_SET_SAVE, IDC_SET_CANCEL, IDC_SET_RECOMMENDED] {
+        for id in [IDC_SET_SAVE, IDC_SET_CANCEL, IDC_SET_RECOMMENDED, IDC_SET_CYBRIDS, IDC_SET_CYBRID_REFIT] {
             win::enable(h, id, false);
         }
         win::set_text(h, IDC_SET_STATUS, "Applying the settings to the game folder...");
@@ -120,6 +136,7 @@ impl Screen for SettingsScreen {
                 self.show_values(h, &Settings::recommended());
                 win::set_text(h, IDC_SET_STATUS, "Recommended settings shown. Press Save to keep them.");
             }
+            IDC_SET_CYBRIDS => Self::follow_cybrids(h),
             IDC_SET_SAVE if !self.busy => self.save(h),
             IDC_SET_CANCEL | win::ID_CANCEL if !self.busy => win::end(h, 0),
             _ => {}
@@ -148,9 +165,10 @@ impl Screen for SettingsScreen {
             }
             Err(e) => {
                 win::set_text(h, IDC_SET_STATUS, "The settings were saved, but the game folder could not be rebuilt.");
-                for id in [IDC_SET_SAVE, IDC_SET_CANCEL, IDC_SET_RECOMMENDED] {
+                for id in [IDC_SET_SAVE, IDC_SET_CANCEL, IDC_SET_RECOMMENDED, IDC_SET_CYBRIDS] {
                     win::enable(h, id, true);
                 }
+                Self::follow_cybrids(h);
                 win::error_box(Some(h), &format!("The game folder could not be rebuilt with the new settings:\n\n{e}"));
             }
         }

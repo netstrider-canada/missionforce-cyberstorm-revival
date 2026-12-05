@@ -87,6 +87,14 @@ pub struct Settings {
     /// Whether the game folder is built with Sierra's official 1.1 update (the
     /// `pristine\update-1.10\` layer). Chosen only at install; false when absent.
     pub official_update: bool,
+    /// "Buy and sell Cybrid Hercs in the Herc Bay" (design leg 19, group S): the shop lists a
+    /// Cybrid design once the player has destroyed one of that kind and the rank covers its
+    /// parts. Default off; "Use recommended settings" leaves it off.
+    pub cybrids_for_sale: bool,
+    /// "Let me customize my Cybrids" (design leg 19, group L in its refit form). Default off;
+    /// only meaningful with `cybrids_for_sale`, so [`Settings::normalise`] (run on load) turns
+    /// it off when that is off.
+    pub cybrid_refit: bool,
     /// The last run, if the game has been run from the launcher.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_run: Option<LastRun>,
@@ -108,6 +116,8 @@ impl Default for Settings {
             music_volume: 100,
             colour_cycling_fix: true,
             official_update: false,
+            cybrids_for_sale: false,
+            cybrid_refit: false,
             last_run: None,
         }
     }
@@ -161,9 +171,13 @@ impl Settings {
         std::fs::rename(&tmp, &path).map_err(|e| Error::io(format!("replacing {}", path.display()), e))
     }
 
-    /// Clamp the volume to 0..=100.
+    /// Clamp the volume to 0..=100, and turn the Cybrid refit off when Cybrids are not for sale
+    /// (design leg 19: the second choice depends on the first).
     pub fn normalise(&mut self) {
         self.music_volume = self.music_volume.min(100);
+        if !self.cybrids_for_sale {
+            self.cybrid_refit = false;
+        }
     }
 }
 
@@ -225,6 +239,32 @@ mod tests {
         assert!(text.contains("smooth = false"), "{text}");
         let t = Settings { smooth: true, ..Settings::default() }.to_toml().unwrap();
         assert!(Settings::from_toml(&t).unwrap().smooth);
+    }
+
+    /// Design leg 19: both Cybrid choices default off (an older file has neither key), the
+    /// recommended settings leave them off, they round-trip, and the refit is forced off on load
+    /// when Cybrids are not for sale.
+    #[test]
+    fn the_cybrid_choices_default_off_and_the_refit_needs_the_shop() {
+        let s = Settings::from_toml("fullscreen = true\n").unwrap();
+        assert!(!s.cybrids_for_sale && !s.cybrid_refit);
+        let r = Settings::recommended();
+        assert!(!r.cybrids_for_sale && !r.cybrid_refit);
+        let both = Settings { cybrids_for_sale: true, cybrid_refit: true, ..Settings::default() };
+        let text = both.to_toml().unwrap();
+        assert!(text.contains("cybrids_for_sale = true") && text.contains("cybrid_refit = true"), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap(), both);
+        let dir = std::env::temp_dir().join(format!("revival-cybrid-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(Settings::path_in(&dir), "cybrids_for_sale = false\ncybrid_refit = true\n").unwrap();
+        let loaded = Settings::load(&dir).unwrap();
+        assert!(!loaded.cybrids_for_sale && !loaded.cybrid_refit, "refit forced off without the shop");
+        std::fs::write(Settings::path_in(&dir), "cybrids_for_sale = true\ncybrid_refit = true\n").unwrap();
+        let loaded = Settings::load(&dir).unwrap();
+        assert!(loaded.cybrids_for_sale && loaded.cybrid_refit, "kept with the shop on");
+        std::fs::write(Settings::path_in(&dir), "cybrids_for_sale = true\n").unwrap();
+        assert!(!Settings::load(&dir).unwrap().cybrid_refit);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

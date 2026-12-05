@@ -149,6 +149,12 @@ pub const IDC_SET_UPDATES: u16 = 1045;
 pub const IDC_SET_UPDATES_NOTE: u16 = 1046;
 /// "Apply a smooth filter" check box (design leg 14, D6).
 pub const IDC_SET_SMOOTH: u16 = 1047;
+/// "EXPERIMENTAL: Buy and sell Cybrid Hercs in the Herc Bay" check box (design leg 19,
+/// `cybrids_for_sale`).
+pub const IDC_SET_CYBRIDS: u16 = 1048;
+/// "EXPERIMENTAL: Let me customize my Cybrids" check box (design leg 19, `cybrid_refit`);
+/// enabled only while [`IDC_SET_CYBRIDS`] is ticked.
+pub const IDC_SET_CYBRID_REFIT: u16 = 1049;
 
 // --- Play --------------------------------------------------------------------------------
 /// "Running... 1:23", then the exit result.
