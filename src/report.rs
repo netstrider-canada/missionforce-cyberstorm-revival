@@ -215,7 +215,7 @@ pub fn contents(settings: &Settings, logs_dir: &Path, sys: &SystemInfo, summary_
     }
     let game = dir.join("game");
     let mut hashes = String::new();
-    for f in ["CSTORM.exe", "CWARSDLL.DLL", "CYBDATA2.RBX", "CYBDATA3.RBX", "CYBDATA4.RBX", "WINMX.DLL", "CSFIT.DLL"] {
+    for f in ["CSTORM.exe", "CWARSDLL.DLL", "CYBDATA1.RBX", "CYBDATA2.RBX", "CYBDATA3.RBX", "CYBDATA4.RBX", "WINMX.DLL", "CSFIT.DLL"] {
         match std::fs::read(game.join(f)) {
             Ok(b) => hashes += &format!("{}  game\\{f}  ({} bytes)\r\n", crate::editions::sha256_hex(&b), b.len()),
             Err(_) => hashes += &format!("(missing)  game\\{f}\r\n"),

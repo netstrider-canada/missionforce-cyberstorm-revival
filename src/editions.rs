@@ -31,6 +31,11 @@ pub struct Edition {
     pub cybdata1_size: u64,
     #[serde(default)]
     pub cybdata1_sha256: String,
+    /// SHA-256 of `CYBDATA1.RBX` after Revival fits the nine Cybrid picture sets into the 80 x 80
+    /// cell (design leg 19, the Cybrid ring pictures): the install step checks its output against
+    /// it and skips an archive that already has it.
+    #[serde(default)]
+    pub cybdata1_fitted_sha256: String,
     #[serde(default)]
     pub cybdata2_patched_size: u64,
     #[serde(default)]
@@ -99,6 +104,20 @@ mod tests {
         assert_eq!(e.cstorm_exe_size, 709_120);
         assert_eq!(e.cybdata4_patched_size, 171_410_526);
         assert_eq!(e.exe_patches, "cstorm-1.00a-en.toml");
+    }
+
+    #[test]
+    fn every_supported_edition_pins_its_fitted_picture_archive() {
+        let eds = all().unwrap();
+        let pin = |id: &str| eds.iter().find(|e| e.id == id).unwrap().cybdata1_fitted_sha256.clone();
+        for e in eds.iter().filter(|e| e.supported) {
+            assert_eq!(e.cybdata1_fitted_sha256.len(), 64, "{}", e.id);
+            assert!(e.cybdata1_fitted_sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "{}", e.id);
+            assert_ne!(e.cybdata1_fitted_sha256, e.cybdata1_sha256, "{}", e.id);
+        }
+        // Sierra's update and GOG share one CYBDATA1.RBX (leg 19k section 5), so one fitted archive.
+        assert_eq!(pin("1.10a-en"), pin("gog-1.1-en"));
+        assert_ne!(pin("1.00a-en"), pin("1.10a-en"));
     }
 
     #[test]

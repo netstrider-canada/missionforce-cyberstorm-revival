@@ -67,8 +67,16 @@ keys() {
   pause 1
 }
 sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
-# The Windows .exe names running in the prefix, one per line.
-exes() { ps -eo args | grep -i -o '[^\\/ ]*\.exe' | tr 'A-Z' 'a-z' | sort -u; }
+# The Windows .exe names running in this prefix, one per line: only processes whose environment
+#   names our WINEPREFIX count, so another lane's Wine programs on the same host are not seen
+#   (2026-12-07: another session's r7.exe failed this check).
+exes() {
+  local p
+  for p in $(pgrep -f -i '\.exe' || true); do
+    tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qxF "WINEPREFIX=$WINEPREFIX" || continue
+    tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null; echo
+  done | grep -i -o '[^\\/ ]*\.exe' | tr 'A-Z' 'a-z' | sort -u
+}
 # install UPDATE_KEYS...: open Install, take the first source (Next), set the folder (Next, or
 # Install when the source asks no update question), press the given keys on the update page,
 # Install, wait for the install, then leave the Done page with Esc (no shortcut) and wait for

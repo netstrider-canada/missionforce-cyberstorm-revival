@@ -16,7 +16,8 @@
 //!    layer's when it exists) ([`editions::identify`]).
 //! 5. **Game folder** `<dest>\game\` rebuilt from `pristine\CSTORM\` with the update layer on
 //!    top, keeping every file the game or the launcher wrote there (saved games, `CSTORM.SET`,
-//!    the ripped music).
+//!    the ripped music); then the nine Cybrid picture sets in `CYBDATA1.RBX` fitted to the
+//!    80 x 80 cell of the battle's bottom bar (design leg 19, the Cybrid ring pictures).
 //! 6. **DLL fix** (the save and load crashes: patch D1, and D2 for pressing Save or Open).
 //! 7. **Audio fix**: the three sound archives' ADPCM sounds decoded to PCM, checked against the
 //!    sizes the community fix produces.
@@ -44,7 +45,7 @@ use crate::logging::{self, Logger};
 use crate::patch::{self, Patch};
 use crate::pe::Pe;
 use crate::settings::{Music, Settings};
-use crate::{cave, fetch, rbx, update, wax};
+use crate::{cave, fetch, picture, rbx, update, wax};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
@@ -91,9 +92,12 @@ pub const UPDATE_TO: &str = "1.10a-en";
 /// fresh install (on by default since 2026-11-19; leg 8 section 8). Only that question's
 /// default: what an install *has* is still `Settings::official_update`, false when absent.
 pub const OFFICIAL_UPDATE_DEFAULT: bool = true;
-/// The hashes of the three fixed sound archives, inside the install folder, so a rebuild can
-/// keep them instead of decoding again.
+/// The hashes of the archives Revival rewrote (the three fixed sound archives, and
+/// `CYBDATA1.RBX` with the fitted Cybrid pictures), inside the install folder, so a rebuild can
+/// keep them instead of making them again.
 pub const AUDIO_RECORD: &str = "audio-fix.sha256";
+/// The archive holding the Cybrid picture sets Revival fits (design leg 19).
+pub const PICTURE_ARCHIVE: &str = "CYBDATA1.RBX";
 /// The install log, inside the install folder.
 pub const INSTALL_LOG: &str = "install.log";
 /// Vorbis quality for the ripped music (libvorbis scale; 0.6 is about 192 kbit/s, design D7).
@@ -1091,7 +1095,7 @@ fn run_steps(
     let (r, e) = step_identify(ctx, kind)?;
     steps.push(r);
     *edition = Some(e.clone());
-    steps.push(step_game_folder(ctx)?);
+    steps.push(step_game_folder(ctx, &e)?);
     steps.push(step_dll(ctx, &e)?);
     steps.push(step_audio(ctx, &e)?);
     steps.push(step_exe(ctx, &e, opts)?);
@@ -1129,7 +1133,7 @@ pub fn rebuild_game(settings: &Settings, progress: &mut dyn FnMut(Progress)) -> 
         .ok_or_else(|| Error::Unsupported(format!("the edition {:?} recorded in launcher.toml", settings.edition)))?;
     let mut steps = Vec::new();
     let result = (|| -> Result<()> {
-        steps.push(step_game_folder(&mut ctx)?);
+        steps.push(step_game_folder(&mut ctx, &edition)?);
         steps.push(step_dll(&mut ctx, &edition)?);
         steps.push(step_audio(&mut ctx, &edition)?);
         steps.push(step_exe(&mut ctx, &edition, &opts)?);
@@ -1584,7 +1588,7 @@ fn step_identify(ctx: &mut Ctx, kind: SourceKind) -> Result<(StepReport, Edition
     Ok((ctx.finish(r), e))
 }
 
-/// Hashes of the sound archives the audio step wrote, from `<dest>\audio-fix.sha256`.
+/// Hashes of the archives the audio and picture steps wrote, from `<dest>\audio-fix.sha256`.
 fn audio_record(dest: &Path) -> BTreeMap<String, String> {
     fs::read_to_string(dest.join(AUDIO_RECORD))
         .ok()
@@ -1594,11 +1598,12 @@ fn audio_record(dest: &Path) -> BTreeMap<String, String> {
 }
 
 /// Step 5: rebuild `game\` from `pristine\CSTORM\` with the update layer on top. Files the pristine copy also holds are
-/// replaced, except a sound archive whose hash equals the recorded audio-fix output (it is
-/// kept, so the fix need not run again). Every other file is kept and named in the notes:
+/// replaced, except an archive whose hash equals its recorded output in `audio-fix.sha256` (it
+/// is kept, so the fix need not run again). Every other file is kept and named in the notes:
 /// which files the game writes for saved games is not recorded in the investigation, so
-/// nothing the game may have written is ever deleted.
-fn step_game_folder(ctx: &mut Ctx) -> Result<StepReport> {
+/// nothing the game may have written is ever deleted. Then the Cybrid pictures are fitted
+/// ([`fit_pictures`]).
+fn step_game_folder(ctx: &mut Ctx, e: &Edition) -> Result<StepReport> {
     let mut r = ctx.begin(5)?;
     let src = ctx.pristine.join("CSTORM");
     let disc: Vec<String> = walk(&src)?.iter().map(|p| rel_string(p)).collect();
@@ -1658,7 +1663,8 @@ fn step_game_folder(ctx: &mut Ctx) -> Result<StepReport> {
         if let Some(h) = record.get(&g.to_ascii_uppercase()) {
             if hash_file(&path).ok().as_ref() == Some(h) {
                 kept_audio.insert(g.to_ascii_uppercase());
-                r.notes.push(format!("kept {g}: it already holds the sound fix"));
+                let what = if g.eq_ignore_ascii_case(PICTURE_ARCHIVE) { "the fitted Cybrid pictures" } else { "the sound fix" };
+                r.notes.push(format!("kept {g}: it already holds {what}"));
                 continue;
             }
         }
@@ -1680,7 +1686,52 @@ fn step_game_folder(ctx: &mut Ctx) -> Result<StepReport> {
         ctx.tell((i + 1) as f32 / total as f32, rel);
     }
     r.notes.push(format!("{} game files in place", pristine.len()));
+    fit_pictures(ctx, e, &mut r)?;
     Ok(ctx.finish(r))
+}
+
+/// Part of step 5: the nine Cybrid picture sets in the game folder's `CYBDATA1.RBX` fitted to the
+/// 80 x 80 cell (design leg 19, the Cybrid ring pictures; [`picture::fit_cybdata1`]), made from
+/// the edition's final archive (the update layer's when Sierra's update is applied, else the
+/// disc's or GOG's), which is never changed. Always applied, whatever the Cybrid choices say. A
+/// game-folder archive already equal to the edition's pinned fitted archive is skipped;
+/// otherwise the output must equal that pin, and its hash is recorded in `audio-fix.sha256`
+/// beside the sound archives', so a rebuild keeps it. A set that cannot be fitted stops the
+/// step with the file's name, before anything is written.
+fn fit_pictures(ctx: &mut Ctx, e: &Edition, r: &mut StepReport) -> Result<()> {
+    let name = PICTURE_ARCHIVE;
+    let pin = e.cybdata1_fitted_sha256.as_str();
+    if pin.is_empty() {
+        return Err(Error::Unsupported(format!("the fitted Cybrid pictures of {name} are not recorded for {}", e.id)));
+    }
+    let mut record = audio_record(&ctx.dest);
+    let dst = find_ci(&ctx.game, name).unwrap_or_else(|| ctx.game.join(name));
+    if hash_file(&dst).ok().as_deref() == Some(pin) {
+        r.notes.push(format!("{name} already holds the fitted Cybrid pictures; skipped"));
+    } else {
+        ctx.tell(1.0, "Fitting the Cybrid pictures");
+        let src = ctx.effective(name).ok_or_else(|| Error::Unsupported(format!("{name} is missing")))?;
+        let bytes = read_file(&src)?;
+        r.hashes_before.push((name.to_string(), editions::sha256_hex(&bytes)));
+        let (fitted, changed) = picture::fit_cybdata1(&bytes).map_err(|err| match err {
+            Error::Format(m) => Error::Format(format!("{name}: {m}")),
+            other => other,
+        })?;
+        drop(bytes);
+        let hex = editions::sha256_hex(&fitted);
+        if hex != pin {
+            return Err(Error::Verify(format!(
+                "{name} with the fitted Cybrid pictures has fingerprint {hex}, expected {pin} for {}",
+                e.id
+            )));
+        }
+        write_file(&dst, &fitted)?;
+        r.notes.push(format!("{name}: {changed} Cybrid picture sets fitted to the 80 x 80 cell, {} bytes", fitted.len()));
+        r.hashes_after.push((name.to_string(), hex));
+    }
+    record.insert(name.to_string(), pin.to_string());
+    let entries: Vec<(String, String)> = record.into_iter().collect();
+    write_file(&ctx.dest.join(AUDIO_RECORD), manifest_text(&entries).as_bytes())
 }
 
 /// Patch one PE file from the pristine copy with the table `table_file`, selecting with

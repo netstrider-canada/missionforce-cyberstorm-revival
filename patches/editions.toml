@@ -16,6 +16,10 @@ cwarsdll_sha256 = "403836f812e5fa78f41954f77fe7d857d2285cf110cfd6a53a163892696f6
 cwarsdll_size = 327680
 cybdata1_size = 4229331
 cybdata1_sha256 = "eae52f28bfb7085bf5afbe9325e341462edb3dd274853d2cd5bc8bab001b39bb"
+# CYBDATA1.RBX with the nine Cybrid picture sets fitted to the 80 x 80 cell, twelve pictures each
+# with the green Shields pictures, by src/picture.rs (design leg 19, the Cybrid ring pictures and
+# the green Shields panel pictures), made from this edition's file on 2026-12-08.
+cybdata1_fitted_sha256 = "a47d90d23b4d9336d274e0739d6fb9121770d01c3d7a15a02153f9dd76538511"
 cybdata2_size = 15306390
 cybdata3_size = 16805969
 cybdata4_size = 165223668
@@ -41,6 +45,7 @@ cwarsdll_sha256 = "723f7417fbca5478259b5ad82fe1a3bdb5ebad8ac0d04e01022e352b1cce2
 cwarsdll_size = 327680
 cybdata1_size = 4764886
 cybdata1_sha256 = "9d1f0dd01b8a957e71b65bca22057cd76afc3d7111002e58f2b4114970712538"
+cybdata1_fitted_sha256 = "3d3a67ef8cc3b13190e445df5511691ba939120eb937df56dc81229cd5977e34"
 cybdata2_size = 15306390
 cybdata3_size = 16805969
 cybdata4_size = 165223668
@@ -63,6 +68,7 @@ cwarsdll_sha256 = "9f5ec131509ae21dcb5b824b30080f28c2e7a8d099e62ac44fc8d7025f984
 cwarsdll_size = 327680
 cybdata1_size = 4764886
 cybdata1_sha256 = "9d1f0dd01b8a957e71b65bca22057cd76afc3d7111002e58f2b4114970712538"
+cybdata1_fitted_sha256 = "3d3a67ef8cc3b13190e445df5511691ba939120eb937df56dc81229cd5977e34"
 cybdata2_size = 15306390
 cybdata3_size = 16805969
 cybdata4_size = 165223668

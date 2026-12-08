@@ -52,6 +52,8 @@ Cybrids can be reverse engineered and deployed alongside your usual Hercs. This 
 ![A Genocite and an Arachnus fighting on your side, on a 2560x1440 screen](docs/images/cybrid-battle-2560x1440.png)
 *A Genocite and an Arachnus fighting on your side, on a 2560x1440 screen*
 
+Since 0.3.1 a Cybrid's small picture in the battle's bottom bar fits inside the shield ring. Revival makes the fitted pictures from your own game files when it builds the game.
+
 Some screens have no picture for a Cybrid yet: the turning picture on the upgrade screen, and the pictures in the Herc Bay lists. I'm working on this now. It works on the CD 1.00, Sierra 1.1 and GOG editions, in single player only. Not tested in multiplayer yet.
 
 ## What this tool doesn't do
@@ -120,7 +122,7 @@ MissionForce: CyberStorm is by Dynamix and Sierra On-Line; the game is theirs an
 
 Revival builds on the work of others:
 
-- [RBXIT](https://github.com/juanitogan/rbxit) by mj.Jernigan (juanitogan), the existing CyberStorm patch, and my inspiration, whose wiki documents the sound archive and sound file formats, the cause of the silent sound effects and the address of the save and load crash. Its patched archives were the reference the sound fix was checked against. Nothing from it ships in Revival; every fix here is a fresh implementation.
+- Revival follows on from [RBXIT](https://github.com/juanitogan/rbxit) by mj.Jernigan (juanitogan), the patch that fixed CyberStorm first. There would be no Revival without it. His wiki documents the sound archive and sound file formats, the cause of the silent sound effects and the address of the save and load crash, and his patched archives were the reference my sound fix was checked against. He also [rebuilt the game's help files](https://juanitogan.itch.io/cyberstorm-patch/devlog/80329/patch-release-7-recompiled-help-files) for modern Windows.
 - [ogg-winmm](https://github.com/ayuanx/ogg-winmm) by Toni Spets and the ayuanx fork, the CD-audio emulation library Revival installs beside the game as `WINMX.DLL`. It is a separate program under the GPL-2.0; its source is in [`vendor/ogg-winmm/`](vendor/ogg-winmm/) with its licence, and [`tools/build-ogg-winmm.sh`](tools/build-ogg-winmm.sh) is the exact build.
 - [libogg and libvorbis](https://xiph.org/) by the Xiph.Org Foundation (BSD licence), compiled into Revival to encode the music.
 - [rtptool](https://github.com/kr4uzi/rtptool) by Sandy Carter and contributors (MIT licence), the RTPatch reader Revival uses to read Sierra's 1.1 update data. Its source is in [`vendor/rtptool/`](vendor/rtptool/) with its licence.

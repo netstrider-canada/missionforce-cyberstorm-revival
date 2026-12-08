@@ -34,6 +34,7 @@ pub mod install_flow;
 pub mod music;
 pub mod patch;
 pub mod pe;
+pub mod picture;
 pub mod rbx;
 pub mod update;
 pub mod update_check;

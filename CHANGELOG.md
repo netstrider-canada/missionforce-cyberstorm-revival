@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
+### Changed
+
+- Credits now say more plainly that Revival follows on from RBXIT, the patch that fixed CyberStorm first.
+
+### Fixed
+
+- In battle, your Cybrid's small picture in the bottom bar now fits inside the shield ring instead of running over the buttons beside it. Revival makes the fitted pictures from your own game files; nothing from the game is shipped. The same pictures also keep their shape in the target view and the Shields panel.
+- A Cybrid's picture in the Shields panel is now green like a human Herc's.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

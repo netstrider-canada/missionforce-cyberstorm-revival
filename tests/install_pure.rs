@@ -56,6 +56,10 @@ mod patch {
 mod pe {
     pub use missionforce_cyberstorm_revival::pe::*;
 }
+#[cfg(not(windows))]
+mod picture {
+    pub use missionforce_cyberstorm_revival::picture::*;
+}
 mod rbx {
     pub use missionforce_cyberstorm_revival::rbx::*;
 }
@@ -86,7 +90,7 @@ mod report;
 #[allow(dead_code)]
 mod settings;
 #[cfg(windows)]
-use missionforce_cyberstorm_revival::{cave, editions, install, logging, pe, remove, report, settings};
+use missionforce_cyberstorm_revival::{cave, editions, install, logging, pe, picture, remove, report, settings};
 
 use install::*;
 use settings::{Music, Settings, expected_buffer};
@@ -522,6 +526,10 @@ fn real_disc_pipeline() {
     assert_ne!(exe, pristine_exe);
     assert_eq!(std::fs::metadata(game.join("CSTORM.SET")).unwrap().len(), 211);
     assert!(dest.join("pristine/manifest.sha256").is_file() && dest.join("install.log").is_file());
+    // The Cybrid pictures are fitted in the game folder's CYBDATA1.RBX, never in the pristine copy.
+    assert_fitted(&game, &out.edition);
+    assert_eq!(editions::sha256_hex(&std::fs::read(dest.join("pristine/CSTORM/CYBDATA1.RBX")).unwrap()), out.edition.cybdata1_sha256);
+    assert!(out.steps[4].notes.iter().any(|n| n.contains("9 Cybrid picture sets fitted")), "{:?}", out.steps[4].notes);
     println!("{}", std::fs::read_to_string(dest.join("install.log")).unwrap());
 
     // A rebuild keeps a saved game and the fixed archives, and re-applies the table.
@@ -531,6 +539,9 @@ fn real_disc_pipeline() {
     let steps = rebuild_game(&s, &mut |_| {}).unwrap();
     assert!(steps[0].notes.iter().any(|n| n.contains("MYSAVE.CBM")));
     assert!(steps[0].notes.iter().any(|n| n.contains("CYBDATA4.RBX") && n.contains("sound fix")));
+    assert!(steps[0].notes.iter().any(|n| n.contains("kept CYBDATA1.RBX") && n.contains("fitted Cybrid pictures")), "{:?}", steps[0].notes);
+    assert!(steps[0].notes.iter().any(|n| n.contains("already holds the fitted Cybrid pictures; skipped")), "{:?}", steps[0].notes);
+    assert_fitted(&game, &out.edition);
     assert_eq!(std::fs::read(game.join("MYSAVE.CBM")).unwrap(), b"saved");
     assert_ne!(std::fs::read(game.join("CSTORM.exe")).unwrap(), exe, "scale 1 differs from scale 2");
 }
@@ -576,6 +587,7 @@ fn real_update_pipeline() {
     let game = dest.join("game");
     assert!(!std::fs::read_dir(&game).unwrap().flatten().any(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("SIGSINST.EXE")));
     assert!(game.join("DOC").join("CHEAT.TXT").is_file());
+    assert_fitted(&game, &out.edition);
     let ini = std::fs::read(game.join("CSTORM.INI")).unwrap();
     assert_eq!(editions::sha256_hex(&ini), missionforce_cyberstorm_revival::update::output("CSTORM.INI").unwrap().sha256);
     // The DLL in the game folder is 1.10's with D1, which differs from 1.00's with D1.
@@ -601,6 +613,8 @@ fn real_update_pipeline() {
     assert_eq!(out2.update, UpdateResult::NotAsked);
     assert_eq!(out2.edition.id, "1.00a-en");
     assert!(!layer.exists());
+    // The 1.1 archive kept from the first install is refitted from the disc's for 1.00.
+    assert_fitted(&game, &out2.edition);
     assert_ne!(std::fs::read(game.join("CWARSDLL.DLL")).unwrap(), dll);
     assert_eq!(std::fs::read(game.join("MYSAVE.CBM")).unwrap(), b"saved");
     assert!(!game.join("DOC").exists() && !game.join("PATCH.TXT").exists(), "the update's own files went with it");
@@ -628,6 +642,7 @@ fn real_gog_pipeline() {
     let out = run(&plan, &mut |_| {}).unwrap();
     assert_eq!(out.edition.id, "gog-1.1-en");
     assert!(matches!(out.update, UpdateResult::NotNeeded(_)), "{:?}", out.update);
+    assert_fitted(&dest.join("game"), &out.edition);
     assert!(!dest.join("pristine").join("update-1.10").exists());
     let p = dest.join("pristine").join("CSTORM");
     for gone in ["MYGAME.CBS", "unins000.exe", "goggame-2099484877.info", "app", "tmp", "__redist", "commonappdata"] {
@@ -677,6 +692,20 @@ fn real_source_switch_leaves_nothing_of_the_old_source() {
     assert!(out.steps[6].notes.iter().any(|n| n.contains("sounds decoded")), "the sound fix ran again: {:?}", out.steps[6].notes);
     assert!(!out.steps[4].notes.iter().any(|n| n.contains("MANUAL")), "{:?}", out.steps[4].notes);
     assert_eq!(std::fs::read(game.join("MYSAVE.CBS")).unwrap(), b"saved");
+}
+
+/// The game folder's CYBDATA1.RBX is the edition's pinned archive with the Cybrid pictures
+/// fitted, recorded in audio-fix.sha256, and its nine Cybrid sets are twelve 80 x 80 pictures each.
+fn assert_fitted(game: &Path, e: &editions::Edition) {
+    let bytes = std::fs::read(game.join("CYBDATA1.RBX")).unwrap();
+    assert_eq!(editions::sha256_hex(&bytes), e.cybdata1_fitted_sha256, "{}", e.id);
+    let record = std::fs::read_to_string(game.parent().unwrap().join("audio-fix.sha256")).unwrap();
+    assert!(record.contains(&format!("{}  CYBDATA1.RBX", e.cybdata1_fitted_sha256)), "{record}");
+    let a = missionforce_cyberstorm_revival::rbx::Archive::parse(&bytes).unwrap();
+    for c in 9..=17u8 {
+        let f = &a.entries.iter().find(|x| x.name == picture::dmgmin_name(c)).unwrap().data;
+        assert_eq!(picture::fit_set_cell(c, f).unwrap(), picture::SetFit::AlreadyFitted, "chassis {c}");
+    }
 }
 
 /// Copy every file under `from` into `to`, keeping the layout (works on every host, unlike `cp`).

@@ -16,7 +16,7 @@ The optional 1.1 update is Sierra's own CSTORM11.EXE, kept by the Internet Archi
 
 THANKS
 
-RBXIT by mj.Jernigan (juanitogan), https://github.com/juanitogan/rbxit, the existing CyberStorm patch whose write-ups of the sound formats and the save crash showed the way. His code is not in this project but he was the inspiration for this project. The GOG forum, DxWnd and CyberStorm Museum communities, for the resolution behaviour and the game's own help text; the Museum's web copy of the manual (https://www.corgo.org/cs-help/) is what Revival's Game manual button opens.
+Revival follows on from RBXIT by mj.Jernigan (juanitogan), https://github.com/juanitogan/rbxit, the patch that fixed CyberStorm first. His write-ups of the sound formats and the save crash showed the way, and there would be no Revival without his work. The GOG forum, DxWnd and CyberStorm Museum communities, for the resolution behaviour and the game's own help text; the Museum's web copy of the manual (https://www.corgo.org/cs-help/) is what Revival's Game manual button opens.
 
 Playing as the Cybrids started with other people's work. supeab suggested it and pointed me to the fan notes. Thank you!
 

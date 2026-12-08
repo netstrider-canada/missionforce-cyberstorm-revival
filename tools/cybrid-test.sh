@@ -12,7 +12,7 @@
 #   Needs what tools/save-test.sh needs (the lane prefix from `tools/wine-lane.sh setup`, Wine's
 #   own desktop off, a 1920 x 1080 screen with openbox on $DISPLAY, xdotool, xwininfo, ImageMagick,
 #   Python 3.11+ with Pillow, a built launcher) and refuses to run over an existing install.
-#   CYBRID_ONLY=t1,t2,t7,t3,t4,t5,t6,t11,t8 runs only the named checks (default all nine; t6 turns the
+#   CYBRID_ONLY=t1,t2,t7,t12,t3,t4,t5,t6,t11,t8 runs only the named checks (default all ten; t6 turns the
 #   refit on, so it runs after t5; t11 turns it on itself when it is off; t8 checks the shop listing
 #   only when t4 has turned the shop on). T11_CONTROL=1 adds T11's negative control (see T11 below).
 #   T8_CAREERS, T8_TRIES and T8_TURNS bound T8's search for a Quick Assault and its fight (see T8 below).
@@ -79,6 +79,26 @@
 #      the Nihilus's Herc Upgrade screen, Repair, Repair Herc: every part 100 (T8P.CBS); restart,
 #      load, its screen opens, saved again (T8L.CBS) equal to T8P in both Hercs, the availability
 #      set and the credits; with the shop on (after t4) and a Specter killed, the Specter row shows.
+#   T12 (design leg 19, the Cybrid ring pictures) the fitted pictures in battle's bottom bar: the
+#      game folder's CYBDATA1.RBX is the edition's pinned fitted archive; then for the Arachnus
+#      (V13), Nihilus (V17), Verminius (V9) and Specter (V10), each beside the Remora: Remora,
+#      Cybrid, Remora, Cybrid are selected in turn and shot. (a) with the Cybrid selected, the bar
+#      right of the 80 x 80 cell (the arrow buttons and Defend) equals the Remora's shot pixel for
+#      pixel, and the cell holds the Cybrid's picture; (b) it stays clean at each later selection;
+#      (c) the Cybrid's Shields panel opens with no box, and its picture is green like the Remora's
+#      (the green Shields pictures, 6 to 11 of the fitted set): no pixel of the panel's centre has
+#      one of the battle palette's Cybrid whites (indices 16 to 21), over 1,000 have its human
+#      greens (234 to 245), and each of those greens also shows in the Remora's own Shields panel,
+#      shot in the Arachnus's fight. (e) negative control: the game folder's
+#      CYBDATA1.RBX swapped for the pristine one (the game folder of 0.3.0, whose exe, DLL and
+#      sound archives are the same files): with the Arachnus selected the same probe must FAIL
+#      (its picture runs over the buttons), and its Shields panel must show the white; passes
+#      only if both do. The Remora's cell is also
+#      compared with the control's (the human picture unchanged). (d), the target view with an
+#      enemy Cybrid, is not driven here. Cell and bar positions are screen pixels of the 1920 x 1080
+#      lane (picture about 2.33 wide and 2.10 high per game pixel; the cell at x 609-795,
+#      y 879-1046, measured from the ring's teal sides, 2026-12-07). T12_BEFORE="V17 V9 V10"
+#      also shoots those kinds with the unfitted archive during the control, for a person.
 # Screen positions are game pixels of the 640 x 480 picture (clickb) at the Herc Base and Herc Bay,
 #   and screen pixels of the 1920 x 1080 lane in battle, where the picture fills the window (read
 #   2026-12-03 under openbox, disc 1.00).
@@ -88,7 +108,7 @@ set -euo pipefail
 LANE_NAME=cybrid
 SOURCE=disc; [ "${CYBRID_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${CYBRID_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$CYBRID_GOG; }
 SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-cybrid-test}
-ONLY=${CYBRID_ONLY:-t1,t2,t7,t3,t4,t5,t6,t11,t8}
+ONLY=${CYBRID_ONLY:-t1,t2,t7,t12,t3,t4,t5,t6,t11,t8}
 # Install, the base, menus, shots and crash detection: tools/lane-lib.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/lane-lib.sh"
 SAVE_TOOL="python3 -I $CRATE/tools/cybrid-save.py"
@@ -145,6 +165,20 @@ elif kind == 'list':
     print(len(bands), *bands)
 elif kind == 'dark':
     print(sum(1 for p in im.crop((1300, 100, 1600, 600)).getdata() if sum(p) < 60))
+elif kind == 'cell':
+    # T12: the picture's green inside the 80 x 80 cell, clear of the ring.
+    print(sum(1 for p in im.crop((637, 904, 767, 1039)).getdata() if p[1] > 120 and p[0] < 60 and p[2] < 60))
+elif kind in ('white', 'green'):
+    # T12 (c): the Shields panel's centre, counted in the battle palette's Cybrid whites (SIMGUI.PLX
+    # 16 to 21) or its human greens (234 to 245); 'green' also prints the greens seen.
+    whites = {(236, 237, 231), (217, 217, 203), (207, 205, 186), (192, 190, 171), (175, 174, 162), (160, 159, 145)}
+    greens = {(2, 179, 2), (2, 169, 2), (2, 143, 2), (2, 116, 2), (2, 94, 2), (2, 79, 2), (2, 73, 2), (2, 62, 2), (2, 55, 2), (2, 45, 2), (2, 40, 2), (2, 30, 2)}
+    box = [p for p in im.crop((90, 680, 230, 800)).getdata()]
+    if kind == 'white':
+        print(sum(1 for p in box if p in whites))
+    else:
+        seen = sorted({p for p in box if p in greens and p[1] >= 55})
+        print(sum(1 for p in box if p in greens and p[1] >= 55), ' '.join('%d.%d.%d' % p for p in seen))
 elif kind == 'comp':
     print(sum(1 for p in im.crop((300, 480, 770, 1000)).getdata() if p[0] > 180 and p[1] < 90 and p[2] < 90))
 PY
@@ -155,6 +189,17 @@ differ() {
 import sys
 from PIL import Image, ImageChops
 a, b = (Image.open(f).convert('RGB').crop((0, 590, 310, 900)) for f in sys.argv[1:3])
+print(sum(1 for p in ImageChops.difference(a, b).getdata() if max(p) > 40))
+PY
+}
+# barcmp A B [cell]: the number of differing pixels between shots A and B in the bottom bar right
+#   of the 80 x 80 cell (T12: the arrow buttons and Defend), or with `cell` inside the cell.
+barcmp() {
+  python3 -I - "$(S "$1")" "$(S "$2")" "${3:-right}" <<'PY'
+import sys
+from PIL import Image, ImageChops
+box = (609, 879, 796, 1047) if sys.argv[3] == 'cell' else (800, 879, 920, 1047)
+a, b = (Image.open(f).convert('RGB').crop(box) for f in sys.argv[1:3])
 print(sum(1 for p in ImageChops.difference(a, b).getdata() if max(p) > 40))
 PY
 }
@@ -359,6 +404,79 @@ if want t7; then
     alive || bad "T7 $s: the game ended; $(S "t7-$s-map")"
   done
   stop
+fi
+
+if want t12; then
+  echo "== T12: the fitted Cybrid pictures in battle's bottom bar"
+  CY1=$(find "$G/game" -maxdepth 1 -iname cybdata1.rbx | head -1)
+  read -r PIN1 FIT1 < <(python3 -I -c 'import sys, tomllib; e = next(e for e in tomllib.load(open(sys.argv[1], "rb"))["edition"] if e["id"] == sys.argv[2]); print(e["cybdata1_sha256"], e["cybdata1_fitted_sha256"])' "$CRATE/patches/editions.toml" "$EDITION")
+  [ "$(sha "$CY1")" = "$FIT1" ] && ok "T12: the game folder's CYBDATA1.RBX is the pinned fitted archive (${FIT1:0:12}...)" || bad "T12: CYBDATA1.RBX is $(sha "$CY1"), expected $FIT1"
+  # bar_fight TAG SAVE: launch SAVE's Training mission and shoot Remora, Cybrid, Remora, Cybrid as
+  #   TAG-h0, TAG-c1, TAG-h1, TAG-c2. Returns 1 when the battle map does not come.
+  bar_fight() {
+    fresh_load "$2.CBS" || { bad "T12 $1: $2.CBS did not load; $(S "load-$2.CBS")"; return 1; }
+    geom "$1-base"; clickb 85 402; pause 20
+    WAIT=10 drain "$1-launch"
+    [ $((CLOSED + STUCK)) -eq 0 ] || bad "T12 $1: $CLOSED box(es) at launch; $(S "$1-launch-f0")"
+    shot "$1-turn1"; [ "$(probe dark "$1-turn1")" -gt 140000 ] && alive || { bad "T12 $1: no turn 1 screen; $(S "$1-turn1")"; return 1; }
+    focus_game; xdotool key Return; pause 8
+    unit 47; shot "$1-h0"; unit 30; shot "$1-c1"; unit 47; shot "$1-h1"; unit 30; shot "$1-c2"
+    noboxes "T12 $1: selecting the units" "$1-sel"
+    alive || { bad "T12 $1: the game ended; $(S "$1-c2")"; return 1; }
+  }
+  HUMAN_GREENS=""
+  for k in "V13 Arachnus" "V17 Nihilus" "V9 Verminius" "V10 Specter"; do
+    s=${k%% *}; name=${k#* }; t="t12-$s"
+    bar_fight "$t" "$s" || continue
+    d=$(barcmp "$t-h0" "$t-c1"); c=$(probe cell "$t-c1"); h=$(probe cell "$t-h0")
+    [ "$d" -le 20 ] && [ "$c" -gt 400 ] && ok "T12 (a) $name: nothing drawn right of the cell ($d px differ from the Remora's shot), the cell holds its picture ($c px; the Remora's $h)" \
+      || bad "T12 (a) $name: $d px differ right of the cell (20 at most), $c picture px in the cell (over 400 expected); $(S "$t-c1")"
+    d1=$(barcmp "$t-h0" "$t-h1"); d2=$(barcmp "$t-h0" "$t-c2")
+    [ "$d1" -le 20 ] && [ "$d2" -le 20 ] && ok "T12 (b) $name: the bar right of the cell stays clean (Remora again $d1 px, $name again $d2 px)" \
+      || bad "T12 (b) $name: right of the cell $d1 px (Remora again), $d2 px ($name again); $(S "$t-h1") $(S "$t-c2")"
+    unit 30; click $SHIELDS; pause 4; shot "$t-shields"
+    noboxes "T12 (c) $name: Shields panel" "$t-sh"
+    e=$(probe equal "$t-shields")
+    [ "$e" -gt 1000 ] && ok "T12 (c) $name: the Shields panel opened; $(S "$t-shields")" || bad "T12 (c) $name: no Shields panel ($e px); $(S "$t-shields")"
+    if [ "$s" = V13 ]; then
+      click $MOVE; pause 2; unit 47; click $SHIELDS; pause 4; shot t12-human-shields
+      HUMAN_GREENS=$(probe green t12-human-shields); HUMAN_GREENS=${HUMAN_GREENS#* }
+      note "T12 (c): the Remora's Shields picture shows the greens $HUMAN_GREENS; $(S t12-human-shields)"
+      unit 30; click $SHIELDS; pause 4
+    fi
+    w=$(probe white "$t-shields"); read -r gn gs < <(probe green "$t-shields")
+    extra=""; for g in $gs; do [[ " $HUMAN_GREENS " == *" $g "* ]] || extra="$extra $g"; done
+    [ "$w" = 0 ] && [ "$gn" -gt 1000 ] && [ -z "$extra" ] && ok "T12 (c) $name: its Shields picture is green like the Remora's ($gn px in its greens, none white)" \
+      || bad "T12 (c) $name: white $w px (0 expected), green $gn px (over 1000 expected), greens the Remora does not show:${extra:- none}; $(S "$t-shields")"
+    click $MOVE; pause 2
+  done
+  stop
+  # (e) the negative control: the pristine archive, as 0.3.0 installs it.
+  # The update layer's archive when Sierra's update is applied, else the disc's or GOG's (the
+  #   layer folder is absent then, so find's failure must not stop the script under pipefail).
+  LAYER1=$(find "$G/pristine/update-1.10" -maxdepth 1 -iname cybdata1.rbx 2>/dev/null | head -1 || true)
+  [ -n "$LAYER1" ] || LAYER1=$(find "$G/pristine/CSTORM" -maxdepth 1 -iname cybdata1.rbx | head -1)
+  cp "$CY1" "$work/fitted1.rbx"; cp "$LAYER1" "$CY1"
+  if [ "$(sha "$CY1")" = "$PIN1" ] && [ "$(sha "$GEXE")" = "$EXE_PIN" ]; then
+    for s in ${T12_BEFORE:-}; do
+      # Pictures of the other kinds with the unfitted archive, for a person to compare (no check).
+      bar_fight "t12-e-$s" "$s" && note "T12 before: $s with the unfitted archive, $(barcmp "t12-e-$s-h0" "t12-e-$s-c1") px differ right of the cell; $(S "t12-e-$s-c1")"
+    done
+    if bar_fight t12-e V13; then
+      d=$(barcmp t12-e-h0 t12-e-c1)
+      [ "$d" -gt 200 ] && ok "T12 (e) control: with the unfitted pictures the Arachnus runs past the cell ($d px differ), as on 0.3.0; $(S t12-e-c1)" \
+        || bad "T12 (e) control: with the unfitted pictures only $d px differ right of the cell, so the probe cannot see the defect; $(S t12-e-c1)"
+      unit 30; click $SHIELDS; pause 4; shot t12-e-shields; w=$(probe white t12-e-shields)
+      [ "$w" -gt 1000 ] && ok "T12 (e) control: with the unfitted pictures the Arachnus's Shields picture is white ($w px), so (c)'s probe can fail; $(S t12-e-shields)" \
+        || bad "T12 (e) control: with the unfitted pictures only $w white px in the Shields panel; $(S t12-e-shields)"
+      hc=$(barcmp t12-V13-h0 t12-e-h0 cell)
+      [ "$hc" -le 20 ] && ok "T12: the Remora's cell is the same as with the unfitted archive ($hc px differ)" || bad "T12: the Remora's cell differs from the unfitted archive's by $hc px; $(S t12-V13-h0) $(S t12-e-h0)"
+    fi
+  else
+    bad "T12 (e) control: the swapped CYBDATA1.RBX is $(sha "$CY1") (expected $PIN1) or CSTORM.exe changed"
+  fi
+  stop; cp "$work/fitted1.rbx" "$CY1"
+  [ "$(sha "$CY1")" = "$FIT1" ] && ok "T12: the fitted CYBDATA1.RBX is back" || bad "T12: CYBDATA1.RBX is not the fitted one after the control"
 fi
 
 # --- the shop (T3, T4) ---------------------------------------------------------------------------

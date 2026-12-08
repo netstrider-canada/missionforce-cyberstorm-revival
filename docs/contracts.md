@@ -30,6 +30,45 @@ impl Archive {
 Round-trip rule: `Archive::parse(&a.write())` equals `a`, and for an unmodified archive
 `write()` reproduces the input byte for byte (test with a synthetic archive built by the test).
 
+## picture (`src/picture.rs`) — packed picture sets and the fitted Cybrid pictures
+
+Design leg 19, "Cybrid ring pictures fitted to the 80 x 80 cell"; formats from leg 19j section 1
+and leg 19k sections 1.1 to 1.4. `PKX:` file = `PKX:` + two constant dwords + `u32` method 0xe +
+`u32` packed size + `u32` unpacked size + the method-0xe (LZ77, 8-bit flag groups, short and long
+group-count forms) stream. Picture set = `u32 count`, 12-byte entries (`u32` offset from the entry
+itself, `u16` w, `u16` h, `u8` 0, `u8` method, `u16` 0), then the pictures' method-1 (byte
+run-length, index 0 transparent) data. The fit is integer-only, so every machine writes the same
+bytes.
+
+```rust
+pub struct Pkx { pub constants: [u8; 8], pub data: Vec<u8> }
+pub fn pkx_read(bytes: &[u8]) -> Result<Pkx>;                     // refuses a wrong method or size
+pub fn pkx_write(constants: &[u8; 8], data: &[u8]) -> Result<Vec<u8>>;
+pub fn lz_decode(src: &[u8], expected: usize) -> Result<Vec<u8>>; // exactly `expected` bytes or an error
+pub fn lz_encode(data: &[u8]) -> Vec<u8>;                         // greedy, back references up to 4096
+pub fn rle_decode(src: &[u8], len: usize) -> Result<(Vec<u8>, usize)>;
+pub fn rle_encode(pixels: &[u8]) -> Vec<u8>;
+pub struct Picture { pub w: u16, pub h: u16, pub flags: [u8; 4], pub pixels: Vec<u8> }
+pub fn set_parse(set: &[u8]) -> Result<Vec<Picture>>;            // method-1 pictures only
+pub fn set_write(pictures: &[Picture]) -> Result<Vec<u8>>;
+pub fn fit_cell(w: usize, h: usize, pixels: &[u8]) -> Result<Vec<u8>>;   // 80 x 80, the design's rule
+pub enum SetFit { AlreadyFitted, Cell { constants: [u8; 8], cell: Vec<u8> } }
+pub fn fit_set_cell(chassis: u8, file: &[u8]) -> Result<SetFit>;        // one DMGMINnn.BMX, fitted cell
+pub fn write_fitted_set(constants: &[u8; 8], cell: &[u8], shield: &[u8; 256]) -> Result<Vec<u8>>; // 12 pictures
+pub fn dark_to_light(palette: &[u8], indices: &[u8]) -> Vec<u8>;       // by integer luma, ties by index
+pub fn shield_map(cybrid: &[u8], human: &[u8]) -> [u8; 256];            // even spread, dark to light
+pub fn fit_cybdata1(archive: &[u8]) -> Result<(Vec<u8>, usize)>;        // the nine sets 9 to 17
+```
+
+`fit_set_cell` refuses, naming the file, a set that does not unpack to its header's size or is
+not six equal method-1 pictures of the size leg 19j lists for that chassis (`CYBRID_SIZES`); a
+set of twelve 80 x 80 pictures is `AlreadyFitted` (six 80 x 80, an earlier 0.3.1 build, is
+refused). A fitted set holds twelve pictures: 0 to 5 the fitted cell, 6 to 11 the same cell
+recoloured for the Shields panel ("Green Shields panel pictures": the Cybrid's own indices and
+the human sets' `DMGMIN01` to `08` pictures 6 to 11 indices, each ordered dark to light by the
+battle palette `SIMGUI.PLX`, mapped evenly). `fit_cybdata1` refuses a missing set by name and
+leaves every other entry's bytes and the entry order as they were.
+
 ## wax (`src/wax.rs`) — the game's sound container
 
 30-byte header, little-endian, from RBXIT's `wax421.py`: `"WAX:"` (4) | `u32 kind` (1 = PCM,
