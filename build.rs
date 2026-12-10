@@ -81,6 +81,11 @@ const NOTICES: &[(&str, &str, &str)] = &[
         "https://github.com/ayuanx/ogg-winmm; source: https://github.com/netstrider-canada/missionforce-cyberstorm-revival/tree/main/vendor/ogg-winmm",
         "vendor/ogg-winmm/LICENSE.txt",
     ),
+    (
+        "Microsoft WebView2 loader (installed beside the manual opener as WebView2Loader.dll)",
+        "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47 (draws Revival's manual window with the Edge engine already on Windows)",
+        "resources/help/WebView2-LICENSE.txt",
+    ),
 ];
 
 /// The libxmp-lite notice, present only with a track.
@@ -151,6 +156,7 @@ fn main() {
     resources(&root, &out, with_music);
     winmx(&root);
     csfit(&root);
+    help(&root);
 }
 
 /// The launcher's own music (design leg 9, section 6). `CYBERSTORM_LAUNCHER_MUSIC` unset or
@@ -334,6 +340,57 @@ fn csfit(root: &Path) {
     }
 }
 
+/// mj.Jernigan's rebuilt help file, release r7 (design leg 20). Phase 1 ships it unchanged, so
+/// its SHA-256 is pinned: a different file stops the build.
+const HELP_CHM_SHA256: &str = "7ceed68795ec4808e7395e37db383acd96371c0bd6570795ffa4e8da606128bf";
+
+/// Microsoft's WebView2 loader (x64), from the WebView2 SDK 1.0.3800.47 as the `webview2-com-sys`
+/// 0.39.1 crate carries it, byte for byte the file in the SDK's NuGet package (leg 20's addendum
+/// of 2026-12-09). A different file stops the build.
+const WEBVIEW2_LOADER_SHA256: &str = "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5";
+
+/// The offline help (design leg 20): the help file `resources/help/METALSTO.chm`, its licence
+/// `RBXIT-HELP-LICENSE.txt` and Revival's note `RBXIT-HELP-README.txt` beside it, and the help
+/// opener `resources/MVIEWER2.EXE` and Microsoft's `resources/WebView2Loader.dll` (both put there
+/// by tools/build-mviewer2.sh), with the loader's licence `resources/help/WebView2-LICENSE.txt`
+/// (committed). When all are present at build time, `cfg(help_embedded)` is turned on and
+/// `install.rs` embeds them, as it does CSFIT.DLL. They are build inputs kept out of git (the help file and its licence are a third
+/// party's); without them the build has no offline help and install step 11 says so. The help
+/// file present but different from the pinned r7 file, or present without its licence or note,
+/// stops the build.
+fn help(root: &Path) {
+    use sha2::{Digest, Sha256};
+    println!("cargo:rustc-check-cfg=cfg(help_embedded)");
+    let dir = root.join("resources/help");
+    let chm = dir.join("METALSTO.chm");
+    let licence = dir.join("RBXIT-HELP-LICENSE.txt");
+    let note = dir.join("RBXIT-HELP-README.txt");
+    let opener = root.join("resources/MVIEWER2.EXE");
+    let loader = root.join("resources/WebView2Loader.dll");
+    let loader_licence = dir.join("WebView2-LICENSE.txt");
+    for f in [&chm, &licence, &note, &opener, &loader, &loader_licence] {
+        println!("cargo:rerun-if-changed={}", f.display());
+    }
+    if !chm.is_file() {
+        return;
+    }
+    let bytes = fs::read(&chm).unwrap_or_else(|e| panic!("{} could not be read: {e}", chm.display()));
+    let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    assert!(got == HELP_CHM_SHA256, "{} is not mj.Jernigan's r7 help file (SHA-256 {got}, expected {HELP_CHM_SHA256})", chm.display());
+    for f in [&licence, &note] {
+        let text = fs::read_to_string(f).unwrap_or_else(|e| panic!("{} must be beside the help file: {e}", f.display()));
+        assert!(!text.trim().is_empty(), "{} is empty", f.display());
+    }
+    if opener.is_file() && loader.is_file() {
+        let bytes = fs::read(&loader).unwrap_or_else(|e| panic!("{} could not be read: {e}", loader.display()));
+        let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        assert!(got == WEBVIEW2_LOADER_SHA256, "{} is not the pinned WebView2 loader (SHA-256 {got}, expected {WEBVIEW2_LOADER_SHA256})", loader.display());
+        let text = fs::read_to_string(&loader_licence).unwrap_or_else(|e| panic!("{} must ship with the loader: {e}", loader_licence.display()));
+        assert!(text.contains("Microsoft Corporation"), "{} is not the WebView2 SDK's licence", loader_licence.display());
+        println!("cargo:rustc-cfg=help_embedded");
+    }
+}
+
 /// Dialog templates, icon and manifest, compiled with windres into a COFF object linked into
 /// the executable. windres runs inside `resources/` so the .rc's relative includes resolve.
 /// With `music`, windres gets `-DREVIVAL_MUSIC=1`, which draws Welcome's Music row (design leg 9,
@@ -370,5 +427,22 @@ fn resources(root: &Path, out: &Path, music: bool) {
         .status()
         .unwrap_or_else(|e| panic!("windres ({windres}) could not be run: {e}"));
     assert!(status.success(), "windres failed on resources/app.rc");
-    println!("cargo:rustc-link-arg-bins={}", res.display());
+    println!("cargo:rustc-link-arg-bin=CyberStormRevival={}", res.display());
+
+    // The help opener (design leg 20) carries a version block of its own and nothing else.
+    println!("cargo:rerun-if-changed={}", dir.join("mviewer2.rc").display());
+    let res2 = out.join("mviewer2.res.o");
+    let status = Command::new(&windres)
+        .current_dir(&dir)
+        .args(["-O", "coff", "-i", "mviewer2.rc"])
+        .arg(format!("-DVER_MAJOR={}", env::var("CARGO_PKG_VERSION_MAJOR").unwrap()))
+        .arg(format!("-DVER_MINOR={}", env::var("CARGO_PKG_VERSION_MINOR").unwrap()))
+        .arg(format!("-DVER_PATCH={}", env::var("CARGO_PKG_VERSION_PATCH").unwrap()))
+        .arg(format!("-DVER_STR=\\\"{}\\\"", env::var("CARGO_PKG_VERSION").unwrap()))
+        .arg("-o")
+        .arg(&res2)
+        .status()
+        .unwrap_or_else(|e| panic!("windres ({windres}) could not be run: {e}"));
+    assert!(status.success(), "windres failed on resources/mviewer2.rc");
+    println!("cargo:rustc-link-arg-bin=mviewer2={}", res2.display());
 }

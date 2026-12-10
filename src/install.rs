@@ -134,8 +134,60 @@ mod embedded {
     /// No helper was embedded in this build.
     #[cfg(not(csfit_embedded))]
     pub const CSFIT: Option<&[u8]> = None;
+    /// The offline help (design leg 20), cfg(help_embedded): mj.Jernigan's help file, Revival's
+    /// help opener, the help file's licence, Revival's note, Microsoft's WebView2 loader and its
+    /// licence (leg 20's addendum of 2026-12-09), in the order of [`super::HELP_FILES`].
+    #[cfg(help_embedded)]
+    pub const HELP: Option<[&[u8]; 6]> = Some([
+        include_bytes!("../resources/help/METALSTO.chm"),
+        include_bytes!("../resources/MVIEWER2.EXE"),
+        include_bytes!("../resources/help/RBXIT-HELP-LICENSE.txt"),
+        include_bytes!("../resources/help/RBXIT-HELP-README.txt"),
+        include_bytes!("../resources/WebView2Loader.dll"),
+        include_bytes!("../resources/help/WebView2-LICENSE.txt"),
+    ]);
+    /// No offline help was embedded in this build.
+    #[cfg(not(help_embedded))]
+    pub const HELP: Option<[&[u8]; 6]> = None;
 }
 use embedded::CSFIT as CSFIT_EMBEDDED;
+use embedded::HELP as HELP_EMBEDDED;
+
+/// The bundled manual copy's files ([`crate::helpmap::BUNDLED_FILES`], every file of
+/// [`HELP_FILES`]) and their embedded bytes, or none when this build carries no offline help: what
+/// the Game manual button copies into Revival's data folder before any install (design leg 22).
+pub fn bundled_help() -> Option<Vec<(&'static str, &'static [u8])>> {
+    let help = HELP_EMBEDDED?;
+    Some(HELP_FILES.iter().zip(help).filter(|(n, _)| crate::helpmap::BUNDLED_FILES.contains(n)).map(|(n, b)| (*n, b)).collect())
+}
+
+/// The files step 11 writes into the game's `MANUAL` folder (design leg 20), in the order of the
+/// embedded bytes: the help file, the help opener (under the name the game runs), the help file's
+/// licence, Revival's note on it, and the WebView2 loader with its licence (leg 20's addendum).
+/// The help file's pages are then unpacked into `MANUAL\pages\` ([`crate::helpmap::unpack_pages`]).
+pub const HELP_FILES: [&str; 6] = [
+    crate::helpmap::CHM_NAME,
+    crate::helpmap::OPENER_NAME,
+    crate::helpmap::LICENSE_NAME,
+    crate::helpmap::README_NAME,
+    crate::helpmap::LOADER_NAME,
+    crate::helpmap::LOADER_LICENSE_NAME,
+];
+
+/// Whether this build of Revival carries the offline help (design leg 20).
+pub fn has_offline_help() -> bool {
+    HELP_EMBEDDED.is_some()
+}
+
+/// Whether `bytes` are a 16-bit Windows program (an `NE` header after the DOS stub): the disc's
+/// own help viewer, as opposed to Revival's help opener.
+pub fn is_16_bit_program(bytes: &[u8]) -> bool {
+    if bytes.len() < 0x40 || !bytes.starts_with(b"MZ") {
+        return false;
+    }
+    let at = u32::from_le_bytes([bytes[0x3c], bytes[0x3d], bytes[0x3e], bytes[0x3f]]) as usize;
+    bytes.get(at..at + 2) == Some(b"NE")
+}
 use embedded::WINMX as WINMX_EMBEDDED;
 
 /// Where the disc's files are.
@@ -188,6 +240,8 @@ pub struct Plan {
     pub cybrids_for_sale: bool,
     /// Cybrid refit (design leg 19, group L). Default off; only with `cybrids_for_sale`.
     pub cybrid_refit: bool,
+    /// Which manual the help opens (design leg 22). Default offline; carried into `launcher.toml`.
+    pub manual: crate::settings::Manual,
     /// The player's own `CSTORM11.EXE` ("I already have the patch file"), used instead of a download.
     pub update_file: Option<PathBuf>,
     /// Set to true from another thread to stop the install at the next file or step.
@@ -202,22 +256,49 @@ impl Plan {
     }
 
     /// A plan for installing into `settings.install_dir` with the choices in `settings`.
+    ///
+    /// `settings` is taken apart field by field with no `..`, so a field added to [`Settings`]
+    /// stops this compiling until it is either carried into the plan (and back out in
+    /// [`Plan::to_settings`]) or named here as not carried, with the reason. A reinstall over an
+    /// existing install keeps every choice the player made (`plan_round_trips_through_settings`).
     pub fn from_settings(source: Source, settings: &Settings) -> Plan {
+        let Settings {
+            install_dir,
+            // What gets installed decides the edition; the plan does not choose it.
+            edition: _,
+            // Read from old files only, never written (design leg 14, D6).
+            scale: _,
+            smooth,
+            fullscreen,
+            extra_terrain,
+            hint_on_menu,
+            play_intro,
+            music,
+            music_volume,
+            colour_cycling_fix,
+            official_update,
+            cybrids_for_sale,
+            cybrid_refit,
+            manual,
+            // A record of the last game run, not a choice; a new install has none.
+            last_run: _,
+        } = settings;
         Plan {
             source,
-            dest: settings.install_dir.clone(),
-            smooth: settings.smooth,
-            fullscreen: settings.fullscreen,
-            extra_terrain: settings.extra_terrain,
-            hint_on_menu: settings.hint_on_menu,
-            play_intro: settings.play_intro,
+            dest: install_dir.clone(),
+            smooth: *smooth,
+            fullscreen: *fullscreen,
+            extra_terrain: *extra_terrain,
+            hint_on_menu: *hint_on_menu,
+            play_intro: *play_intro,
             stay_on_top: false,
-            music: settings.music,
-            music_volume: settings.music_volume,
-            colour_cycling_fix: settings.colour_cycling_fix,
-            official_update: settings.official_update,
-            cybrids_for_sale: settings.cybrids_for_sale,
-            cybrid_refit: settings.cybrid_refit && settings.cybrids_for_sale,
+            music: *music,
+            music_volume: *music_volume,
+            colour_cycling_fix: *colour_cycling_fix,
+            official_update: *official_update,
+            cybrids_for_sale: *cybrids_for_sale,
+            cybrid_refit: *cybrid_refit && *cybrids_for_sale,
+            manual: *manual,
             update_file: None,
             cancel: None,
         }
@@ -241,6 +322,7 @@ impl Plan {
             official_update: edition == UPDATE_TO,
             cybrids_for_sale: self.cybrids_for_sale,
             cybrid_refit: self.cybrid_refit && self.cybrids_for_sale,
+            manual: self.manual,
             last_run: None,
         }
     }
@@ -628,13 +710,22 @@ pub fn gog_installed_folder() -> Option<PathBuf> {
 
 /// Whether a CSTORM.exe patch is applied for `o`: P1 always, P3 with the colour-cycling fix,
 /// P5 with ripped music, P5OFF (GOG only) with music off; any other patch when it is not marked
-/// optional.
+/// optional; G3 (GOG only, design leg 20's addendum) exactly when this build carries the offline
+/// help ([`has_offline_help`], the condition of install step 11).
 pub fn exe_patch_selected(p: &Patch, o: &GameOptions) -> bool {
+    exe_patch_selected_with(p, o, has_offline_help())
+}
+
+/// [`exe_patch_selected`] with the build condition given: `offline_help` says whether the
+/// offline help is installed, which alone decides G3 (Sierra's first byte of the game's help
+/// routine put back on GOG). Lets a test check both builds from one.
+pub fn exe_patch_selected_with(p: &Patch, o: &GameOptions, offline_help: bool) -> bool {
     match p.id.as_str() {
         "P1" => true,
         "P3" => o.colour_cycling_fix,
         "P5" => o.music == Music::Tracks,
         "P5OFF" => o.music == Music::Off,
+        "G3" => offline_help,
         _ => !p.optional,
     }
 }
@@ -827,7 +918,7 @@ pub fn format_install_log(title: &str, when: &str, edition: Option<&Edition>, st
 
 /// `dir\name`, matched case-insensitively when the exact name is absent (a copy of the disc
 /// made on a case-sensitive file system may have changed the case).
-fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
     let exact = dir.join(name);
     if exact.exists() {
         return Some(exact);
@@ -2038,28 +2129,98 @@ fn step_settings_file(ctx: &mut Ctx, opts: &GameOptions) -> Result<StepReport> {
     Ok(ctx.finish(r))
 }
 
-/// Step 11: the help files: `game\MANUAL\` matches `pristine\CSTORM\MANUAL\` (step 4 copied
-/// it; any file missing or of a different size is copied again).
+/// Step 11: the help files. `game\MANUAL\` first matches `pristine\CSTORM\MANUAL\` (step 5
+/// copied it; any file missing or of a different size is copied again; GOG has none, so the
+/// folder is created). Then, when this build carries the offline help (design leg 20): a 16-bit
+/// `MVIEWER2.EXE` there (the disc's viewer, which Windows 10 and 11 cannot run) is renamed
+/// `MVIEWER2.EXE.orig`, unless that name already exists (a rebuild: step 5 put the disc's
+/// viewer back, and it is simply replaced); the [`HELP_FILES`] are written, Revival's help
+/// opener under the name the game runs; and any `Zone.Identifier` mark on the help file is
+/// deleted, so Windows cannot show it as a downloaded file with blank pages (leg 20a 5). The
+/// help file's and the opener's hashes go into the step's report, so the install log records them.
 fn step_help(ctx: &mut Ctx) -> Result<StepReport> {
     let mut r = ctx.begin(11)?;
-    let Some(src) = find_ci(&ctx.pristine.join("CSTORM"), "MANUAL") else {
-        r.notes.push("the disc has no MANUAL folder".into());
+    let dst = match find_ci(&ctx.pristine.join("CSTORM"), "MANUAL") {
+        Some(src) => {
+            let dst = ctx.game.join(src.file_name().unwrap_or_default());
+            let files = walk(&src)?;
+            let mut copied = 0;
+            for rel in &files {
+                let (s, d) = (src.join(rel), dst.join(rel));
+                let same = matches!((fs::metadata(&s), fs::metadata(&d)), (Ok(a), Ok(b)) if a.len() == b.len());
+                // The opener stands at the disc viewer's name: never copy the viewer over it.
+                let opener = rel.as_os_str().eq_ignore_ascii_case(crate::helpmap::OPENER_NAME) && HELP_EMBEDDED.is_some();
+                if !same && !opener {
+                    ctx.copy_hashed(&s, &d, &mut |_| {})?;
+                    copied += 1;
+                }
+            }
+            r.notes.push(format!("{} help files from the disc in place ({copied} copied now)", files.len()));
+            dst
+        }
+        None => {
+            r.notes.push("the game files have no MANUAL folder".into());
+            let dst = find_ci(&ctx.game, "MANUAL").unwrap_or_else(|| ctx.game.join("MANUAL"));
+            // A source without a MANUAL folder (GOG) has no disc viewer, so a kept one is left over
+            // from an earlier install from the disc into this folder: it goes with that copy.
+            if let Some(stale) = find_ci(&dst, crate::helpmap::ORIGINAL_VIEWER_NAME) {
+                fs::remove_file(&stale).map_err(|e| Error::io(format!("removing {}", stale.display()), e))?;
+                r.notes.push(format!("{} from an earlier install from the disc removed", crate::helpmap::ORIGINAL_VIEWER_NAME));
+            }
+            dst
+        }
+    };
+    let Some(help) = HELP_EMBEDDED else {
+        r.notes.push("this build of Revival has no offline help; the game's own help calls open nothing".into());
         return Ok(ctx.finish(r));
     };
-    let dst = ctx.game.join(src.file_name().unwrap_or_default());
-    let files = walk(&src)?;
-    let mut copied = 0;
-    for rel in &files {
-        let (s, d) = (src.join(rel), dst.join(rel));
-        let same = matches!((fs::metadata(&s), fs::metadata(&d)), (Ok(a), Ok(b)) if a.len() == b.len());
-        if !same {
-            ctx.copy_hashed(&s, &d, &mut |_| {})?;
-            copied += 1;
+    fs::create_dir_all(&dst).map_err(|e| Error::io(format!("creating {}", dst.display()), e))?;
+    let viewer = find_ci(&dst, crate::helpmap::OPENER_NAME);
+    if let Some(v) = viewer.filter(|v| fs::read(v).is_ok_and(|b| is_16_bit_program(&b))) {
+        if find_ci(&dst, crate::helpmap::ORIGINAL_VIEWER_NAME).is_some() {
+            r.notes.push(format!("{} is already kept; the disc's viewer put back by the rebuild is replaced", crate::helpmap::ORIGINAL_VIEWER_NAME));
+        } else {
+            let kept = dst.join(crate::helpmap::ORIGINAL_VIEWER_NAME);
+            fs::rename(&v, &kept).map_err(|e| Error::io(format!("renaming {} to {}", v.display(), kept.display()), e))?;
+            r.notes.push(format!("the disc's 16-bit viewer kept as {}", crate::helpmap::ORIGINAL_VIEWER_NAME));
         }
     }
-    r.notes.push(format!("{} help files in place ({copied} copied now)", files.len()));
+    for (name, bytes) in HELP_FILES.iter().zip(help) {
+        // Write over the existing name whatever its case, so Windows sees one file.
+        let path = find_ci(&dst, name).unwrap_or_else(|| dst.join(name));
+        write_file(&path, bytes)?;
+        if *name == crate::helpmap::CHM_NAME || *name == crate::helpmap::OPENER_NAME {
+            r.hashes_after.push((format!("MANUAL\\{name}"), editions::sha256_hex(bytes)));
+        }
+        if *name == crate::helpmap::CHM_NAME {
+            clear_zone_mark(&path, &mut r);
+        }
+    }
+    // The pages for Revival's own manual window, unpacked from the help file just written; a
+    // rebuild rewrites only pages that differ (leg 20's addendum of 2026-12-09).
+    let chm = find_ci(&dst, crate::helpmap::CHM_NAME).unwrap_or_else(|| dst.join(crate::helpmap::CHM_NAME));
+    let pages = dst.join(crate::helpmap::PAGES_DIR);
+    let (written, total) = crate::helpmap::unpack_pages(&chm, &pages).map_err(Error::Format)?;
+    r.notes.push(format!("offline help in place: {}", HELP_FILES.join(", ")));
+    r.notes.push(format!("{total} pages for Revival's manual window in MANUAL\\{} ({written} written now)", crate::helpmap::PAGES_DIR));
     Ok(ctx.finish(r))
 }
+
+/// Delete the `Zone.Identifier` stream of `path` if it has one (the mark Windows puts on a
+/// downloaded file, which makes the help viewer show blank pages); not found is fine.
+#[cfg(windows)]
+fn clear_zone_mark(path: &Path, r: &mut StepReport) {
+    let stream = PathBuf::from(format!("{}:Zone.Identifier", path.display()));
+    match fs::remove_file(&stream) {
+        Ok(()) => r.notes.push(format!("removed the downloaded-file mark from {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => r.notes.push(format!("the downloaded-file mark of {} could not be removed: {e}", path.display())),
+    }
+}
+
+/// Only Windows has the mark.
+#[cfg(not(windows))]
+fn clear_zone_mark(_path: &Path, _r: &mut StepReport) {}
 
 /// Step 12: record where the game is installed, in [`record_path`] (`install_dir`, `edition`,
 /// `launcher_version`). The install log and launcher.toml are written by [`run`].
@@ -2246,6 +2407,25 @@ mod tests {
         // An older record without the key, or a damaged one, names no version.
         assert_eq!(parse_record_version("install_dir = \"C:\\\\G\"\n"), None);
         assert_eq!(parse_record_version("not toml ["), None);
+    }
+
+    /// The disc's help viewer is a 16-bit program (an NE header); Revival's opener and anything
+    /// that is not a program are not.
+    #[test]
+    fn a_16_bit_program_is_told_apart() {
+        let mut ne = vec![0u8; 0x80];
+        ne[..2].copy_from_slice(b"MZ");
+        ne[0x3c] = 0x40;
+        ne[0x40..0x42].copy_from_slice(b"NE");
+        assert!(is_16_bit_program(&ne));
+        let mut pe = ne.clone();
+        pe[0x40..0x42].copy_from_slice(b"PE");
+        assert!(!is_16_bit_program(&pe));
+        assert!(!is_16_bit_program(b"MZ"));
+        assert!(!is_16_bit_program(&[0u8; 0x80]));
+        let mut far = ne.clone();
+        far[0x3c] = 0xff;
+        assert!(!is_16_bit_program(&far), "an offset past the end is not a program");
     }
 
     #[test]

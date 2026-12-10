@@ -1,6 +1,6 @@
 [package]
 name = "missionforce-cyberstorm-revival"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 license = "MIT"
 description = "Installs, fixes, configures and runs MissionForce: CyberStorm (1996) from the original CD on Windows 10 and 11"
@@ -12,6 +12,13 @@ build = "build.rs"
 name = "CyberStormRevival"
 path = "src/main.rs"
 
+# Revival's help opener (design leg 20): installed in the game's MANUAL folder as MVIEWER2.EXE,
+# where the game's help calls run it. tools/build-mviewer2.sh builds it and copies it to
+# resources/, where build.rs embeds it in CyberStormRevival.exe.
+[[bin]]
+name = "mviewer2"
+path = "src/bin/mviewer2.rs"
+
 [dependencies]
 sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
@@ -21,10 +28,17 @@ zip = { version = "4", default-features = false, features = ["deflate"] }
 # RTPatch reader for Sierra's official 1.1 update data (vendored, MIT; see vendor/VENDORED.md).
 # Without its "cli" feature it builds only the library, which needs only thiserror.
 rtptool = { path = "vendor/rtptool", default-features = false }
+# Reads mj.Jernigan's help file (METALSTO.chm) to unpack its pages for Revival's own manual window
+# (design leg 20, addendum of 2026-12-09). Pure Rust, no unsafe code, MIT.
+libchm = "=0.3.1"
 
 # Microsoft's Win32 bindings, Windows only, so the pure modules test on a Linux host. Features are
 # the narrowest set the code uses; add a feature only together with the call that needs it.
 [target.'cfg(windows)'.dependencies]
+# WebView2's COM interfaces for Revival's manual window in MVIEWER2.EXE (design leg 20, addendum of
+# 2026-12-09), MIT. WebView2Loader.dll is loaded at run time by full path, never linked, so the
+# opener starts without it; webview2-com-sys's own link to the loader is never referenced.
+webview2-com = "=0.39.1"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -36,11 +50,14 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common", # ui: SHBrowseForFolderW's ITEMIDLIST (the folder pickers)
     "Win32_UI_Input_KeyboardAndMouse", # ui: EnableWindow and SetFocus on dialog controls
+    "Win32_UI_Accessibility", # ui: HIGHCONTRASTW, whether high contrast is on (leg 22 rule 6)
     "Win32_System_Com", # ui: CoInitializeEx for the shell dialogs, CoTaskMemFree for their results
+    "Win32_System_DataExchange", # mviewer2: COPYDATASTRUCT, a second help request sent to the open manual window
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Ioctl",
     "Win32_System_Threading",
+    "Win32_System_Environment", # mviewer2: GetCommandLineW, the game's whole help command line
     "Win32_System_Registry",
     "Win32_System_LibraryLoader",
     "Win32_System_SystemInformation",

@@ -15,7 +15,10 @@
 #   CYBRID_ONLY=t1,t2,t7,t12,t3,t4,t5,t6,t11,t8 runs only the named checks (default all ten; t6 turns the
 #   refit on, so it runs after t5; t11 turns it on itself when it is off; t8 checks the shop listing
 #   only when t4 has turned the shop on). T11_CONTROL=1 adds T11's negative control (see T11 below).
+#   T8_FIRE=1 also opens the Fire panel of the first unit at each turn of T8's fight and shoots it
+#   (t8-fire-t<turn>): the target view with the enemy it picked, for T12 (d).
 #   T8_CAREERS, T8_TRIES and T8_TURNS bound T8's search for a Quick Assault and its fight (see T8 below).
+#   T8_FROM=<T8R.CBS> skips that search and uses a mission an earlier run accepted (see T8 below).
 # The saves: a new career is started and saved at the Herc Base (BASE.CBS); tools/cybrid-save.py
 #   then writes copies with a Herc's chassis changed (leg 19, "The lane and the saved-game edit":
 #   Fast Shadow is a Shadow, Seiki SunFire a Remora). Every save lives only in the game folder of
@@ -59,9 +62,9 @@
 #      and 12 open the list (Cancel closes it); saved as L5B.CBS: credits and the Specter's parts unchanged; then
 #      Sell Herc: saved as L5C.CBS, the Specter is gone and the game's resale value is paid (16,461
 #      on 1.00: L5's Specter carries Fast Shadow's parts).
-#   T6 (W2b) refit on, set through the real Settings window by keyboard: Alt+C ticks Cybrids for
+#   T6 (W2b) refit on, set through the real Settings window by keyboard: Alt+E ticks Cybrids for
 #      sale, Tab moves to the refit box, Space ticks it (when the shop is already on, as after T4,
-#      Alt+L ticks it), Enter presses Save; the log says
+#      Alt+C ticks it; the letters of design leg 22), Enter presses Save; the log says
 #      the game was rebuilt, launcher.toml holds both choices and the exe is the pinned refit build
 #      (1.00). Then on the Specter's screen the battery row (row 7, slot 6) opens nothing, the
 #      chassis row (row 1) opens nothing as in the game for every Herc, and every other row opens
@@ -240,7 +243,9 @@ gload() {
   wait_for 15 has "Open" || { shot "load-$1-noopen"; return 1; }
   keys "Open"; xdotool key End shift+Home Delete; xdotool type --delay 40 "C:\\Games\\CyberStorm\\game\\$1"; pause 0.5; xdotool key Return; pause 10
   shot "load-$1"; local n; n=$(loaded "load-$1")
-  focus_game; xdotool key Return; pause 3
+  # 6 s, not 3: on 1.10 the Herc Base sometimes ignored the next click for a few seconds after the
+  # loaded box closed (2026-12-08, two lanes only: Herc Bay and Launch Mission clicks lost).
+  focus_game; xdotool key Return; pause 6
   [ "$n" -ge 20000 ] && alive
 }
 # fresh_load SAVE: restart the game and load SAVE from the main menu.
@@ -254,7 +259,7 @@ CANCEL="295 461"; DONE_UP="295 439"   # Herc Upgrade screen buttons; Manage Herc
 # battle (screen pixels): Units > first unit / second unit, Shields, Move, the hexagon's left side,
 #   Equalize, End Turn.
 unit() { menuitem 160 "$1"; pause 3; }
-SHIELDS="230 414"; MOVE="80 366"; HEX_LEFT="30 740"; EQUALIZE="150 966"; END_TURN="1225 1035"
+SHIELDS="230 414"; FIRE="80 414"; MOVE="80 366"; HEX_LEFT="30 740"; EQUALIZE="150 966"; END_TURN="1225 1035"
 
 echo "== 0. set-up ($SOURCE)"
 lane_preflight
@@ -418,7 +423,14 @@ if want t12; then
     geom "$1-base"; clickb 85 402; pause 20
     WAIT=10 drain "$1-launch"
     [ $((CLOSED + STUCK)) -eq 0 ] || bad "T12 $1: $CLOSED box(es) at launch; $(S "$1-launch-f0")"
-    shot "$1-turn1"; [ "$(probe dark "$1-turn1")" -gt 140000 ] && alive || { bad "T12 $1: no turn 1 screen; $(S "$1-turn1")"; return 1; }
+    shot "$1-turn1"
+    # A click can be lost while the host is busy (seen 2026-12-08, nine lanes at once: the shot
+    # still showed the Herc Base): Launch Mission once more, as T2 retries Manage Hercs.
+    if [ "$(probe dark "$1-turn1")" -le 140000 ] && alive; then
+      note "T12 $1: no turn 1 screen at the first click; launching again"
+      geom "$1-base2"; clickb 85 402; pause 20; WAIT=10 drain "$1-launch2"; shot "$1-turn1"
+    fi
+    [ "$(probe dark "$1-turn1")" -gt 140000 ] && alive || { bad "T12 $1: no turn 1 screen; $(S "$1-turn1")"; return 1; }
     focus_game; xdotool key Return; pause 8
     unit 47; shot "$1-h0"; unit 30; shot "$1-c1"; unit 47; shot "$1-h1"; unit 30; shot "$1-c2"
     noboxes "T12 $1: selecting the units" "$1-sel"
@@ -550,11 +562,13 @@ PY
   logs | tail -n +"$((before + 1))" | grep -q 'settings saved and the game folder rebuilt' && ok "the log says the game folder was rebuilt" || bad "no rebuilt line in the log"
   grep -q '^cybrids_for_sale = true$' "$TOML" && ok "launcher.toml keeps cybrids_for_sale = true after Save" || bad "launcher.toml lost cybrids_for_sale"
   stop
-  SHOP_PIN_100="df8caa4b9ed1ecef3ae36607faaffcb4b823ecbb313085797b4abe3bb23cb47f"
+  SHOP_PIN_100="c52ad5d3d3777efa1518225e6c498d01fa449634aa7305971815d5501db1ad37"
   got=$(sha "$GEXE")
   # The 1.10 and GOG shop-on pins (tests/install_pure.rs, W2b), first checked on the lane by W3.
-  case $SOURCE in update) SHOP_PIN=88228efd0478e3d3aaddfe9e0a271b799c7f1e04bf601bb624bcf1f77e6af2c7 ;;
-    gog) SHOP_PIN=2bead793be490b7c01ff682964e55a9cc90066d96ab685b35263726fdebef3e9 ;; *) SHOP_PIN=$SHOP_PIN_100 ;; esac
+  # GOG's shop-on and refit pins are the build carrying the offline help, with G3 (design leg 20's
+  # addendum, 2026-12-08; without it 0486af8e... and 2fd7d798...; tests/install_pure.rs pins both).
+  case $SOURCE in update) SHOP_PIN=d433cca50a323503060a670886344b9a371e792254f766105eee117f48cbf0ce ;;
+    gog) SHOP_PIN=aec9479e74c8622dec7464cd312c5045d4fa0b2e16bb58075d7526e6b6e9516a ;; *) SHOP_PIN=$SHOP_PIN_100 ;; esac
   [ "$got" = "$SHOP_PIN" ] && ok "the rebuilt CSTORM.exe is the pinned shop-on build (${SHOP_PIN:0:12}...)" || bad "the rebuilt CSTORM.exe is $got, expected $SHOP_PIN"
   cp "$GEXE" "$work/shop.exe"
 
@@ -746,18 +760,18 @@ if want t6; then
   wait_for 20 has "Game settings" || bad "no Settings window"
   logs() { cat "$DATA"/logs/*.log 2>/dev/null; }
   before=$(logs | wc -l)
-  if grep -q '^cybrids_for_sale = true$' "$TOML"; then keys "Game settings" alt+l
-  else keys "Game settings" alt+c Tab space; fi
+  if grep -q '^cybrids_for_sale = true$' "$TOML"; then keys "Game settings" alt+c
+  else keys "Game settings" alt+e Tab space; fi
   wshot t6-settings "Game settings"
   keys "Game settings" Return
   wait_for 120 bash -c "! xdotool search --name '^Game settings\$' >/dev/null 2>&1" && ok "T6: Enter pressed Save and Settings closed; $(S t6-settings)" || bad "T6: Settings is still open after Enter"
   logs | tail -n +"$((before + 1))" | grep -q 'settings saved and the game folder rebuilt' && ok "T6: the log says the game folder was rebuilt" || bad "T6: no rebuilt line in the log"
   grep -q '^cybrids_for_sale = true$' "$TOML" && grep -q '^cybrid_refit = true$' "$TOML" && ok "T6: launcher.toml holds cybrids_for_sale = true and cybrid_refit = true" || bad "T6: launcher.toml: $(grep cybrid "$TOML" | tr '\n' ' ')"
   stop
-  REFIT_PIN_100="b01cf87821a3fddfdbf32f1bcca801de52f41b922cfaf9785dd01078e5a1efc0"
+  REFIT_PIN_100="71c90eed5e31619e3a6d9debe562cfded7b7e2048a04479dd26dd9f6bf0901d6"
   got=$(sha "$GEXE")
-  case $SOURCE in update) REFIT_PIN=e170a69895459f390ce8d971a412a474db78edbf8f8c705601635cc7302c4b55 ;;
-    gog) REFIT_PIN=accf9edcf2b2076e47bea015dc23e02b57c385586fc9e66762a1799d5da64dcf ;; *) REFIT_PIN=$REFIT_PIN_100 ;; esac
+  case $SOURCE in update) REFIT_PIN=25f8199b9cf54b6577c72d63f8ebc9e65ac1f9ef2932dd202c63f259202b574f ;;
+    gog) REFIT_PIN=c04f84d654760bf4a7aa54425b832c3879246adde4272e8bf7acb9e1f8039037 ;; *) REFIT_PIN=$REFIT_PIN_100 ;; esac
   [ "$got" = "$REFIT_PIN" ] && ok "T6: the rebuilt CSTORM.exe is the pinned refit build (${REFIT_PIN:0:12}...)" || bad "T6: the rebuilt CSTORM.exe is $got, expected $REFIT_PIN"
   [ -f "$G/game/L5.CBS" ] || $SAVE_TOOL avail "$G/game/V10.CBS" "$G/game/L5.CBS" credits=1000000 >/dev/null
   C0=$(credits "$G/game/L5.CBS")
@@ -981,8 +995,8 @@ PY
     keys "Game settings" alt+s
     wait_for 120 bash -c "! xdotool search --name '^Game settings\$' >/dev/null 2>&1" || bad "T11: Settings is still open after Save"
     stop
-    case $SOURCE in update) RP=e170a69895459f390ce8d971a412a474db78edbf8f8c705601635cc7302c4b55 ;;
-      gog) RP=accf9edcf2b2076e47bea015dc23e02b57c385586fc9e66762a1799d5da64dcf ;; *) RP=b01cf87821a3fddfdbf32f1bcca801de52f41b922cfaf9785dd01078e5a1efc0 ;; esac
+    case $SOURCE in update) RP=25f8199b9cf54b6577c72d63f8ebc9e65ac1f9ef2932dd202c63f259202b574f ;;
+      gog) RP=c04f84d654760bf4a7aa54425b832c3879246adde4272e8bf7acb9e1f8039037 ;; *) RP=71c90eed5e31619e3a6d9debe562cfded7b7e2048a04479dd26dd9f6bf0901d6 ;; esac
     [ "$(sha "$GEXE")" = "$RP" ] && ok "T11: refit turned on, the rebuilt CSTORM.exe is the pinned refit build (${RP:0:12}...)" || bad "T11: the rebuilt CSTORM.exe is $(sha "$GEXE"), expected the refit pin $RP"
   fi
   stop; start_game
@@ -1071,7 +1085,15 @@ if want t8; then
   stop; start_game
   # A career whose missions 5 to 8 are a Quick Assault, one of them accepted, saved at the Herc Base.
   f=""
-  for career in $(seq "${T8_CAREERS:-8}"); do
+  # T8_FROM=<a T8R.CBS saved by an earlier run> skips the search and uses that accepted mission.
+  # No relaunch of a lost T8S.CBS has yet won (0 of 7, 2026-12-03 to 12-08), while both wins came
+  # at a first launch, so the map seems to follow the save: a save whose mission was once won is
+  # the short route to the repair, save and load checks.
+  if [ -n "${T8_FROM:-}" ]; then
+    cp "$T8_FROM" "$G/game/T8R.CBS" && f="$G/game/T8R.CBS"
+    [ -n "$f" ] && ok "T8: the accepted Quick Assault taken from T8_FROM ($T8_FROM)" || bad "T8: T8_FROM could not be copied ($T8_FROM)"
+  fi
+  [ -n "$f" ] || for career in $(seq "${T8_CAREERS:-8}"); do
     if [ "$career" = 1 ]; then
       gload BASE.CBS || { bad "T8: BASE.CBS did not load"; break; }
     else
@@ -1097,7 +1119,11 @@ if want t8; then
     # Cybrid comes home needing repair: a mixed force whose Defend fire wins a Quick Assault.
     $SAVE_TOOL graft "$f" "$work/t8a.cbs" "Fast Shadow=$QS:Shamrock" "Seiki SunFire=$QS:DOOM" >/dev/null
     $SAVE_TOOL set "$work/t8a.cbs" "$work/t8b.cbs" "Seiki SunFire=17" >/dev/null
-    $SAVE_TOOL health "$work/t8b.cbs" "$G/game/T8S.CBS" "Seiki SunFire=60" >/dev/null
+    # 1,000,000 credits, so the repair after the mission is always affordable (2026-12-08: a career
+    # with 40,033 credits met a repair of 80,787, the game's "not enough credits" box took the
+    # script's clicks, and no T8P.CBS was written).
+    $SAVE_TOOL health "$work/t8b.cbs" "$work/t8c.cbs" "Seiki SunFire=60" >/dev/null
+    $SAVE_TOOL avail "$work/t8c.cbs" "$G/game/T8S.CBS" credits=1000000 >/dev/null
     [ "$($SAVE_TOOL show "$G/game/T8S.CBS" | awk -F'\t' '{print $4}' | tr '\n' ' ')" = "chassis 8 chassis 17 " ] \
       && ok "T8S.CBS: Fast Shadow a Juggernaut, Seiki SunFire a Nihilus at health 60, both on QS013's parts" || bad "T8S.CBS is not as asked"
     before=$($SAVE_TOOL bits "$G/game/T8S.CBS" | sed -n 2p)
@@ -1118,6 +1144,11 @@ if want t8; then
       for turn in $(seq 2 "${T8_TURNS:-15}"); do
         # Both units on Defend (they fire at any enemy that comes in range), then End Turn; then
         # the next turn's screen, or the won mission's teal "leave the map?" question.
+        if [ "${T8_FIRE:-0}" = 1 ]; then
+          # T12 (d): the Fire panel picks an enemy in sight as its target by itself (leg 19c F1) and
+          # shows its picture in the target view; shot for a person, then back to Move.
+          unit 30; click $FIRE; pause 3; shot "t8-fire-t$turn"; click $MOVE; pause 2
+        fi
         unit 30; click $DEFEND; pause 2; unit 47; click $DEFEND; pause 2
         click $END_TURN
         got=0
@@ -1203,6 +1234,12 @@ if want t8; then
     else bad "T8: T8S.CBS did not load"; fi
   else bad "T8: no mission save or no QSTART\\QS013.CBS in the game folder"; fi
   stop
+  # Which picture archive T8 ran on: a pass removes the install, so it is read here (2026-12-08:
+  # a T8 pass came on a lane whose archive had been swapped for the unfitted one).
+  CY8=$(find "$G/game" -maxdepth 1 -iname cybdata1.rbx | head -1)
+  FIT8=$(python3 -I -c 'import sys, tomllib; e = next(e for e in tomllib.load(open(sys.argv[1], "rb"))["edition"] if e["id"] == sys.argv[2]); print(e.get("cybdata1_fitted_sha256", "none"))' "$CRATE/patches/editions.toml" "$EDITION")
+  [ -n "$CY8" ] && [ "$(sha "$CY8")" = "$FIT8" ] && ok "T8: ran on the pinned fitted CYBDATA1.RBX (${FIT8:0:12}...)" \
+    || note "T8: CYBDATA1.RBX is ${CY8:+$(sha "$CY8")}${CY8:-missing}, not the fitted pin $FIT8 (a swap before T8?)"
 fi
 
 lane_finish cybrid-test

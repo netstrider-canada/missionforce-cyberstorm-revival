@@ -48,14 +48,21 @@
 #      crash, which proves the Herc windows go through the same hook as Save Game.
 #   9. MFC's dialog procedure lookup (AfxDlgProc, section 9 of the leg 16 doc) forced to fail with
 #      D1 in place: Prefs and About are opened and what happens is noted.
-#  10. M1 is in the installed CSTORM.exe. Help > Contents (patch M1; not on GOG, which has no such
-#      item, which is noted): Wine's browser, pointed for this check at a recording script, is
-#      asked for exactly the manual address (credits::MANUAL_URL), no other window opens, and the
-#      game still answers a menu (Help > About opens). Negative control: with M1 undone in a
-#      copy of CSTORM.exe the recording script is not asked for anything (the 16-bit viewer starts
-#      instead). Each in its own game session.
+#  10. The installed CSTORM.exe keeps the game's own help command text (leg 17's M1 is retired,
+#      design leg 20). Help > Contents (not on GOG, which has no such item, which is noted) runs
+#      Revival's help opener, whose test trace (CSR_HELP_TRACE) names contents.htm, and the help
+#      viewer (hh.exe) starts on it; no error box. Negative control: with METALSTO.chm moved away,
+#      the opener falls back to the web manual: Wine's browser, pointed at a recording script, is
+#      asked for exactly credits::MANUAL_URL. Each in its own game session. Whether the game still
+#      answers its menu afterwards (Help > About opens) is printed as ok, or as a KNOWN-WINE line
+#      that does not fail the run: under Wine the game takes no input once another window has had
+#      the foreground (leg 16 section 8.4), which the designer accepted as a Wine-only limit of the
+#      test platform (2026-12-08); it is checked separately on Windows 11. The
+#      game is started afresh for check 11, so the fault cannot reach it.
 #  11. Help > Get Help (F1), last of all, in its own session (noted; not on GOG): under Wine it
 #      shows no window and has left the menu bar dead (leg 16 section 8.4), so nothing runs after it.
+# Lines marked "KNOWN-WINE" record a known fault of Wine, not of the game or Revival; they never
+#   fail the run.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
 # Never edit this script while a run is executing it: bash reads a script as it goes.
 # No `set -e`: a window that does not come is a FAIL line with a screenshot, not a silent stop.
@@ -387,46 +394,48 @@ if session dlg; then
 fi
 stop; dll_restore && ok "the real DLL is back in place" || bad "the game folder's DLL is not the real one after the variants"
 
-echo "== 10. Help > Contents (patch M1), each in a game of its own"
-[ "$(grep -c -a -F "explorer $MANUAL_URL" "$GEXE")" = 1 ] && ok "M1 is in the installed CSTORM.exe" || bad "M1 is not in the installed CSTORM.exe"
+echo "== 10. Help > Contents (the help opener, design leg 20), each in a game of its own"
+# The game keeps its own help command text (leg 17's M1 is retired) and runs Revival's opener.
+[ "$(LC_ALL=C grep -c -a -F 'MANUAL\MVIEWER2 -i %s METALSTO.MVB' "$GEXE")" = 1 ] && [ "$(LC_ALL=C grep -c -a -F 'explorer https' "$GEXE")" = 0 ] \
+  && ok "CSTORM.exe keeps the game's own help command text, no web address (M1 retired)" || bad "CSTORM.exe does not hold the game's own help command text exactly once"
 if [ "$SOURCE" = gog ]; then
-  note "GOG's Help menu holds About only (no Contents, no Get Help), so M1 is never reached on GOG; the Help menu is in $(S bar-5)"
+  note "GOG's Help menu holds About only (no Contents, no Get Help); the Help menu is in $(S bar-5)"
 else
-# The negative control first: M1 undone in a copy of CSTORM.exe.
-cp "$work/real.exe" "$work/no-m1.exe"
-python3 -I - "$work/no-m1.exe" <<'PY' || bad "could not undo M1 in a copy of CSTORM.exe"
-import sys
-p = sys.argv[1]; d = open(p, 'rb').read()
-new = b'explorer https://www.corgo.org/cs-help/\0'
-old = b'%sMANUAL\\MVIEWER2 -i %s METALSTO.MVB' + b'\0' * 4
-assert d.count(new) == 1 and len(new) == len(old) == 40
-open(p, 'wb').write(d.replace(new, old))
-PY
-browser_on
-cp "$work/no-m1.exe" "$GEXE"
-if session ctlm1; then
-  pick "$MENU_HELP" 56; pause 10; shot ctlm1-contents
-  [ ! -s "$work/opened.txt" ] && ok "control: with M1 undone, Help > Contents asks the browser for nothing (windows: $(others)); $(S ctlm1-contents)" \
-    || bad "control: with M1 undone the browser was still asked for $(cat "$work/opened.txt"); $(S ctlm1-contents)"
+htrace="$work/help-trace.txt"; export CSR_HELP_TRACE="Z:${htrace//\//\\}"
+hhs() { ps -eo args | grep -i '[h]h\.exe .*ms-its:' || true; }
+MAN=$(find "$G/game" -maxdepth 1 -iname manual | head -1)
+# The negative control first: the help file moved away, so the opener opens the web manual.
+browser_on; : > "$htrace"; mv "$MAN/METALSTO.chm" "$work/METALSTO.chm"
+if session ctlhelp; then
+  pick "$MENU_HELP" 56; wait_for 20 test -s "$work/opened.txt" || true; pause 2; shot ctlhelp-contents
+  grep -q "^topic=Contents web fallback" "$htrace" && [ "$(head -1 "$work/opened.txt")" = "$MANUAL_URL" ] \
+    && ok "control: without the help file Help > Contents falls back to $MANUAL_URL; $(S ctlhelp-contents)" \
+    || bad "control: no web fallback (trace '$(cat "$htrace")', browser '$(cat "$work/opened.txt")'); $(S ctlhelp-contents)"
 fi
-stop; cp "$work/real.exe" "$GEXE"; [ "$(sha "$GEXE")" = "$EXE_PIN" ] || bad "CSTORM.exe is not the installed one after the control"
-: > "$work/opened.txt"
+stop; mv "$work/METALSTO.chm" "$MAN/METALSTO.chm"; browser_off
+: > "$htrace"
 if session contents; then
   n0=$(gwins); pick "$MENU_HELP" 56
-  wait_for 20 test -s "$work/opened.txt"; pause 3; shot help-contents
-  got=$(head -1 "$work/opened.txt"); lines=$(wc -l < "$work/opened.txt")
-  [ "$got" = "$MANUAL_URL" ] && [ "$lines" = 1 ] && ok "Help > Contents asks the browser for exactly $MANUAL_URL; $(S help-contents)" \
-    || bad "Help > Contents asked the browser for '${got:-nothing}' ($lines address(es)), not $MANUAL_URL; $(S help-contents)"
-  [ "$(gwins)" = "$n0" ] && ! crashwin && [ -z "$(ps -eo args | grep -i 'mviewer2' | grep -iv grep)" ] \
-    && ok "no error box, no other game window and no 16-bit viewer after Help > Contents (other windows: $(others))" \
-    || bad "after Help > Contents the game has $(($(gwins) - n0)) more window(s) or the viewer started (windows: $(others)); $(S help-contents)"
+  wait_for 20 grep -q "^topic=Contents page=html/contents.htm " "$htrace" || true
+  wait_for 20 has "Herc Commander's Guide" || true; pause 3; shot help-contents
+  grep -q "^topic=Contents page=html/contents.htm " "$htrace" && hhs | grep -qi 'METALSTO.chm::/html/contents.htm' \
+    && ok "Help > Contents runs the opener, which starts the help viewer on contents.htm; $(S help-contents)" \
+    || bad "Help > Contents: trace '$(cat "$htrace")', viewer '$(hhs)'; $(S help-contents)"
+  for p in $(pgrep -f -i '[h]h\.exe .*ms-its:' || true); do kill "$p" 2>/dev/null || true; done; pause 2
+  ! crashwin && [ -z "$(ps -eo args | grep -i 'mviewer2' | grep -iv grep)" ] \
+    && ok "no error box and no opener left running after Help > Contents (other windows: $(others))" \
+    || bad "after Help > Contents an error box or the opener stayed (windows: $(others)); $(S help-contents)"
+  # Recorded, never failed, under Wine: once any other window has had the foreground the game takes
+  # no more input (leg 16 section 8.4; leg 20 As built, third run). The designer accepted this as a
+  # Wine-only limit of the test platform (2026-12-08); it is checked separately on Windows 11.
   if menu_answers contents-menu && { n1=$(gwins); pick "$MENU_HELP" "$ABOUT_Y"; wait_for 10 bash -c "[ \$(xdotool search --onlyvisible --pid $GPID 2>/dev/null | wc -l) -gt $n1 ]"; }; then
     shot contents-about; ok "the game still answers its menu after Help > Contents (Help > About opens; $(S contents-about))"
     focus_game; xdotool key Return; pause 2
-  else shot contents-about; bad "after Help > Contents the menu does not answer (Help > About opened nothing); $(S contents-about)"; fi
+  else shot contents-about; echo "   KNOWN-WINE after Help > Contents the game's menu does not answer (Help > About opened nothing): the Wine foreground fault, leg16-game-coverage.md section 8.4; checked separately on Windows 11; $(S contents-about)"; fi
   alive && ok "the game keeps running after Help > Contents" || bad "the game ended after Help > Contents"
 fi
-stop; browser_off
+stop
+unset CSR_HELP_TRACE
 fi
 
 echo "== 11. Help > Get Help (F1), last, in a game of its own: what happens is noted"

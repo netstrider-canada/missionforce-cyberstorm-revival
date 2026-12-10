@@ -1,0 +1,73 @@
+# The 67 help topics of HelpLink.bin (CYBDATA1.RBX; 1.10 and GOG store it unpacked, 1.00's is the same
+# after unpacking), one per line as <id><TAB><the topic text the game sends to MANUAL\MVIEWER2 after
+# -i>: the string from its second character on (the game skips a leading '#', so ids 3 and 4 lose
+# their 'U'). Id 1 is empty (the game sends nothing for it). Read 2026-12-08 for design leg 20
+# (docs/investigation/leg20a-help-file-facts.md, 1.3). src/helpmap.rs's tests check that every
+# topic resolves to a page in metalsto-manifest.txt.
+1	
+2	Contents
+3	NKNOWN_HELP_LINK: QuickRef
+4	NKNOWN_HELP_LINK: TechSupt
+5	Main_Menu
+6	Difficulty_Levels
+7	Quick_Encounter
+8	Multi_Player_Menu
+9	Creator_Options
+10	Tutorial
+11	Herc_Base_Menu
+12	Herc_Bay
+13	Purchase_New_Herc
+14	Purchase_New_Herc
+15	Manage_Hercs
+16	Manage_Hercs
+17	Manage_Hercs
+18	Bioderm_Facility
+19	BioVat
+20	MedVat
+21	Virtual_Reality_Enhancement_Center
+22	Stand_By
+23	Command_Center
+24	Select_Mission
+25	Briefing
+26	Corporate_Database
+27	Contents
+28	Views_and_Navigation
+29	Damage_Model
+30	Pilot_Status
+31	Views_and_Navigation
+32	Tola
+33	Xian
+34	Garan
+35	Kyoko
+36	Nura
+37	Persis
+38	Imra
+39	Kouras
+40	Khadisha
+41	Borok
+42	Jamax
+43	Jath
+44	Uru
+45	Elana
+46	Jarvis
+47	Crow
+48	Andra
+49	Model_001
+50	Model_101
+51	Model_110
+52	Maia
+53	Kaesar
+54	Vyrl
+55	Tarn
+56	Mentor
+57	Ma_Yuan
+58	Quabal
+59	Jai
+60	Tarsus
+61	Boto
+62	General
+63	Windows
+64	Battle_Animation
+65	Terrain
+66	Strategy_Tips
+67	Walkthrough

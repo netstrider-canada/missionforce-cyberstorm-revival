@@ -42,6 +42,10 @@ mod fetch {
     pub use missionforce_cyberstorm_revival::fetch::*;
 }
 #[cfg(not(windows))]
+mod helpmap {
+    pub use missionforce_cyberstorm_revival::helpmap::*;
+}
+#[cfg(not(windows))]
 mod update {
     pub use missionforce_cyberstorm_revival::update::*;
 }
@@ -201,6 +205,35 @@ fn the_install_folder_is_never_inside_the_source() {
 
 // ----- plan building and pure helpers -----------------------------------------------------------
 
+/// A reinstall over an existing install keeps every choice the player made (design leg 22: the
+/// manual choice was once reset to its default). Every carried
+/// field is set away from its default, so a field the plan drops shows up as a difference.
+#[test]
+fn a_reinstall_keeps_every_choice() {
+    let d = Settings::default();
+    let s = Settings {
+        install_dir: PathBuf::from(r"C:\Games\CyberStorm"),
+        edition: "1.00a-en".into(),
+        smooth: !d.smooth,
+        fullscreen: !d.fullscreen,
+        extra_terrain: !d.extra_terrain,
+        hint_on_menu: !d.hint_on_menu,
+        play_intro: !d.play_intro,
+        music: Music::Off,
+        music_volume: 17,
+        colour_cycling_fix: !d.colour_cycling_fix,
+        official_update: false,
+        cybrids_for_sale: true,
+        cybrid_refit: true,
+        manual: settings::Manual::Online,
+        ..d.clone()
+    };
+    assert_eq!(d.manual, settings::Manual::Revival, "the test sets the manual away from its default");
+    // As the Install screen does over an existing install: the loaded settings, then the plan.
+    let back = Plan::from_settings(Source::Drive('e'), &s).to_settings("1.00a-en");
+    assert_eq!(back, s, "every choice survives the reinstall");
+}
+
 #[test]
 fn plan_round_trips_through_settings() {
     let s = Settings { install_dir: PathBuf::from(r"C:\Games\CyberStorm"), smooth: true, music: Music::Off, music_volume: 40, ..Settings::default() };
@@ -218,6 +251,7 @@ fn plan_round_trips_through_settings() {
     assert!(asked.to_settings("1.10a-en").official_update);
     let d = Plan::new(Source::Folder(PathBuf::from("x")), PathBuf::from("y"));
     assert!(d.extra_terrain && d.colour_cycling_fix && d.play_intro && d.fullscreen);
+    assert!(d.manual == settings::Manual::Revival, "a new install starts from the defaults");
     assert_eq!((d.smooth, d.music), (false, Music::Tracks));
 }
 
@@ -229,12 +263,42 @@ fn exe_patch_selection() {
     };
     let mut o = GameOptions::from(&Settings::default());
     // Group F (leg 19, Y1 to Y5 and Y7) is applied whatever the options say.
-    let always = ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8", "M1", "Y1", "Y2a", "Y2b", "Y3a", "Y3b", "Y3c", "Y3d", "Y4", "Y5", "Y7a", "Y7b"];
+    let always = ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8", "Y1", "Y2a", "Y2b", "Y3a", "Y3b", "Y3c", "Y3d", "Y4", "Y5", "Y7a", "Y7b"];
     let with = |first: &[&str]| -> Vec<String> { first.iter().chain(always.iter()).map(|s| s.to_string()).collect() };
     assert_eq!(ids(&o), with(&["P1", "P3", "P5"]));
     o.colour_cycling_fix = false;
     o.music = Music::Off;
     assert_eq!(ids(&o), with(&["P1"]));
+}
+
+/// G3 (design leg 20's addendum: Sierra's first byte of the game's help routine put back on GOG)
+/// is in the GOG table only, and is applied exactly when the build carries the offline help;
+/// the disc and 1.10 selections are the same in both builds, so their executables cannot change.
+#[test]
+fn help_routine_patch_only_on_gog_with_the_offline_help() {
+    let gog = patch::load(patch::tables::CSTORM_GOG_1_1_EN).unwrap();
+    let g3 = gog.patch.iter().find(|p| p.id == "G3").expect("G3 in the GOG table");
+    assert_eq!((g3.va, g3.original.as_str(), g3.new.as_str()), (0x0047_6412, "c3", "53"));
+    assert!(g3.optional && g3.keep_relocs);
+    let mut combos = Vec::new();
+    for music in [Music::Tracks, Music::Off] {
+        for (colour, shop, refit) in [(true, false, false), (false, true, false), (true, true, true)] {
+            let s = Settings { cybrids_for_sale: shop, cybrid_refit: refit, ..Settings::default() };
+            combos.push(GameOptions { music, colour_cycling_fix: colour, ..GameOptions::from(&s) });
+        }
+    }
+    for o in &combos {
+        assert!(exe_patch_selected_with(g3, o, true), "with the offline help");
+        assert!(!exe_patch_selected_with(g3, o, false), "without it GOG keeps its own return");
+        for text in [patch::tables::CSTORM_1_00A_EN, patch::tables::CSTORM_1_10A_EN] {
+            let t = patch::load(text).unwrap();
+            assert!(!t.patch.iter().any(|p| p.id == "G3"));
+            let pick = |help: bool| t.patch.iter().filter(|p| exe_patch_selected_with(p, o, help)).map(|p| p.id.clone()).collect::<Vec<_>>();
+            assert_eq!(pick(true), pick(false), "disc and 1.10 do not depend on the offline help");
+        }
+    }
+    // The public selection follows this build's own condition.
+    assert_eq!(exe_patch_selected(g3, &combos[0]), has_offline_help());
 }
 
 #[test]
@@ -687,10 +751,35 @@ fn real_source_switch_leaves_nothing_of_the_old_source() {
     plan.source = Source::Folder(PathBuf::from(&gog));
     let out = run(&plan, &mut |_| {}).unwrap();
     assert_eq!(out.edition.id, "gog-1.1-en");
-    assert!(!game.join("MANUAL").exists(), "the disc's MANUAL folder went with the disc copy");
+    // Since design leg 20 a build carrying the offline help writes its own MANUAL folder for every
+    // source, so what must be gone is everything of the disc's in it (its viewer, its kept copy
+    // and its help DLLs), leaving exactly Revival's help files and the pages folder.
+    if has_offline_help() {
+        let mut left: Vec<String> =
+            std::fs::read_dir(game.join("MANUAL")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        let mut want: Vec<String> = HELP_FILES.iter().map(|s| s.to_string()).chain([missionforce_cyberstorm_revival::helpmap::PAGES_DIR.to_string()]).collect();
+        want.sort();
+        assert_eq!(left, want, "only Revival's help is left in MANUAL; the disc's files went with the disc copy");
+        assert!(!is_16_bit_program(&std::fs::read(game.join("MANUAL").join(missionforce_cyberstorm_revival::helpmap::OPENER_NAME)).unwrap()), "the opener, not the disc's viewer");
+    } else {
+        assert!(!game.join("MANUAL").exists(), "the disc's MANUAL folder went with the disc copy");
+    }
     assert!(out.steps[1].notes.iter().any(|n| n.contains("unchanged files of the old copy")), "{:?}", out.steps[1].notes);
     assert!(out.steps[6].notes.iter().any(|n| n.contains("sounds decoded")), "the sound fix ran again: {:?}", out.steps[6].notes);
-    assert!(!out.steps[4].notes.iter().any(|n| n.contains("MANUAL")), "{:?}", out.steps[4].notes);
+    // Step 5 keeps the help files Revival wrote into MANUAL (step 11 rewrites them), but none of the
+    // disc's own MANUAL files: those are taken away with the disc copy, not kept as the player's.
+    let disc_manual: Vec<String> = std::fs::read_dir(PathBuf::from(&disc).join("CSTORM").join("MANUAL"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !(has_offline_help() && n.eq_ignore_ascii_case(missionforce_cyberstorm_revival::helpmap::OPENER_NAME)))
+        .collect();
+    assert!(disc_manual.len() > 5, "the disc's MANUAL folder was read: {disc_manual:?}");
+    for name in &disc_manual {
+        let kept = format!("MANUAL\\{name}");
+        assert!(!out.steps[4].notes.iter().any(|n| n.split([',', ':']).any(|k| k.trim().eq_ignore_ascii_case(&kept))), "{kept} kept: {:?}", out.steps[4].notes);
+    }
     assert_eq!(std::fs::read(game.join("MYSAVE.CBS")).unwrap(), b"saved");
 }
 
@@ -740,8 +829,9 @@ fn folder_hashes(dir: &Path) -> Vec<(String, String)> {
 }
 
 /// The patched executable for each look (sharp, smoothed) with the default options (P1, P3, P5,
-/// P6, P7, P8, M1 and the cave with the CSFIT.DLL import), built exactly as step 8 builds it, must
-/// hash to the reference recorded on 2026-12-04 (leg 19 group F: Y1 to Y5 and Y7, the fixes for a
+/// P6, P7, P8 and the cave with the CSFIT.DLL import), built exactly as step 8 builds it, must
+/// hash to the reference recorded on 2026-12-08 (leg 20 retired leg 17's M1, so the game keeps its
+/// own help command text; before it, 2026-12-04, leg 19 group F: Y1 to Y5 and Y7, the fixes for a
 /// player's Cybrid, and Y6 with cave K, the defeat record, and group L with cave L, the parts lock; with the Cybrid shop on, also S1 to S3, and with refit cave L's refit form; before it, 2026-11-27, leg 17's M1, and leg 14's fit zoom of 2026-11-25; the
 /// 0.1.0 references were for scales 1, 2 and 3). A change here means the table or the cave changed:
 /// update on purpose. The 1.00 DLL with D1 and D2 is pinned the same way.
@@ -759,10 +849,10 @@ fn reference_exe_hashes() {
     // default), shop on with the parts locked, and shop on with refit; refit without the shop is
     // built as off/off (checked below).
     let reference = [
-        (false, false, false, "40b7e5fb94a56ad0dae7fb9dcb59ab80d481a974f02c95a67b7830f790d2a5ed"),
-        (true, false, false, "68e0a324542d4723afda591dd17d9b03507a21016cb74644463cea36420422e0"),
-        (false, true, false, "df8caa4b9ed1ecef3ae36607faaffcb4b823ecbb313085797b4abe3bb23cb47f"),
-        (false, true, true, "b01cf87821a3fddfdbf32f1bcca801de52f41b922cfaf9785dd01078e5a1efc0"),
+        (false, false, false, "e84cc7784e4f4b774cb4b0f3e682cc5f6388af8cc0822c97babba1a40c10d41a"),
+        (true, false, false, "460e2b06ad08ca0410a04d809d121de5d05ce1cd13b22a87b37a7850ea098192"),
+        (false, true, false, "c52ad5d3d3777efa1518225e6c498d01fa449634aa7305971815d5501db1ad37"),
+        (false, true, true, "71c90eed5e31619e3a6d9debe562cfded7b7e2048a04479dd26dd9f6bf0901d6"),
     ];
     let map = cave::EngineMap::from_table(&table).unwrap();
     for (smooth, shop, refit, want) in reference {
@@ -913,6 +1003,63 @@ fn remove_plans_only_what_revival_made() {
     assert_eq!(del.len(), 22, "{del:?}");
     // Planning touched nothing.
     assert!(dest.join("game/CSTORM.exe").is_file());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn remove_takes_the_bundled_help_copy() {
+    // Design leg 22 and leg 20's addendum: the Game manual button's copy in the data folder, its
+    // pages (those its manifest lists), WebView2's data folder and, in the game folder, the
+    // loader, its licence and the pages go; a player's file in either pages folder stays.
+    let (root, dest, data, c) = remove_fixture("remove-manual");
+    let manifest = "aa  html\\contents.htm\nbb  images\\a.gif\n";
+    for f in ["METALSTO.chm", "MVIEWER2.EXE", "RBXIT-HELP-LICENSE.txt", "RBXIT-HELP-README.txt", "WebView2Loader.dll", "WebView2-LICENSE.txt"] {
+        put(&data, &format!("manual/{f}"), "x");
+    }
+    put(&data, "manual/my-notes.txt", "player");
+    put(&data, "manual/pages/manifest.sha256", manifest);
+    put(&data, "manual/pages/html/contents.htm", "page");
+    put(&data, "manual/pages/images/a.gif", "picture");
+    put(&data, "manual/pages/html/pat.htm", "player");
+    put(&data, "manual-webview/EBWebView/Default/Preferences", "engine");
+    put(&data, "manual-webview/EBWebView/Local State", "engine");
+    put(&data, "logs/manual-window.log", "window steps");
+    put(&dest, "game/MANUAL/WebView2Loader.dll", "x");
+    put(&dest, "game/MANUAL/WebView2-LICENSE.txt", "x");
+    put(&dest, "game/MANUAL/pages/manifest.sha256", manifest);
+    put(&dest, "game/MANUAL/pages/html/contents.htm", "page");
+    put(&dest, "game/MANUAL/pages/images/a.gif", "picture");
+    put(&dest, "game/MANUAL/pages/html/pat.htm", "player");
+    let protected = vec![root.join("Desktop")];
+    let w = remove::Where { install_dir: Some(&dest), data_dir: &data, protected: &protected };
+    let p = remove::plan(&w, &c).unwrap();
+    let del = names(&root, &p.delete);
+    for f in [
+        "manual/METALSTO.chm",
+        "manual/MVIEWER2.EXE",
+        "manual/RBXIT-HELP-LICENSE.txt",
+        "manual/RBXIT-HELP-README.txt",
+        "manual/WebView2Loader.dll",
+        "manual/WebView2-LICENSE.txt",
+        "manual/pages/manifest.sha256",
+        "manual/pages/html/contents.htm",
+        "manual/pages/images/a.gif",
+        "manual-webview/EBWebView/Default/Preferences",
+        "manual-webview/EBWebView/Local State",
+        "logs/manual-window.log",
+    ] {
+        let must = format!("LocalAppData/CyberStormRevival/{f}");
+        assert!(del.contains(&must), "{must} should be deleted; plan: {del:?}");
+    }
+    for f in ["MANUAL/WebView2Loader.dll", "MANUAL/WebView2-LICENSE.txt", "MANUAL/pages/manifest.sha256", "MANUAL/pages/html/contents.htm", "MANUAL/pages/images/a.gif"] {
+        let must = format!("Games/CyberStorm/game/{f}");
+        assert!(del.contains(&must), "{must} should be deleted; plan: {del:?}");
+    }
+    assert!(!del.iter().any(|d| d.ends_with("my-notes.txt") || d.ends_with("pat.htm")), "a player's files stay: {del:?}");
+    assert!(names(&root, &p.kept).contains(&"Games/CyberStorm/game/MANUAL/pages/html/pat.htm".to_string()));
+    for d in ["manual", "pages", "manual-webview", "EBWebView"] {
+        assert!(p.dirs.iter().any(|x| x.ends_with(d)), "the {d} folder is removed when empty");
+    }
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1174,27 +1321,35 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
             std::fs::write(f, &p.bytes).unwrap();
         }
     }
-    // Reference builds recorded on 2026-12-04 (leg 19's group F, Y1 to Y5 and Y7, and the defeat record
-    // Y6 with cave K, added to leg 17's M1 and leg 14's fit zoom), for the sharp
+    // Reference builds recorded on 2026-12-08 (leg 20 retired leg 17's M1; before it, 2026-12-04,
+    // leg 19's group F, Y1 to Y5 and Y7, and the defeat record Y6 with cave K, added to leg 14's fit zoom), for the sharp
     // (false) and smoothed (true) looks. A change here means a table or the cave changed: update
-    // on purpose.
-    let reference: &[(&str, Music, bool, &str)] = &[
-        ("1.10a-en", Music::Tracks, false, "5cd921ed13a1942f7465de7c54ab68413ae7f929a60472ea0f4e06b83e1e3207"),
-        ("1.10a-en", Music::Tracks, true, "96ff6b8e88e1075da6733b6bc1ad6e3a876f5f27f114d3fe5cf93198e8e72d34"),
-        ("1.10a-en", Music::Off, false, "3594e6df676a81b27e7e84c342423a489f580a6684dd4bbecc07bec179371029"),
-        ("1.10a-en", Music::Off, true, "021fb6fa96f023517757a638fec6b4a61d77a686ba04cb48175504d62ba17980"),
-        ("gog-1.1-en", Music::Tracks, false, "d48e0b948f62430b254a0e15300269d9c7de6af7ccf07477e34a20bb0c58de99"),
-        ("gog-1.1-en", Music::Tracks, true, "d7433aa61d33bbd6f627a5e84edbc48c095f5f55ef7f701ed602b6a04d741dcb"),
-        ("gog-1.1-en", Music::Off, false, "6b9674a4151f3cd655f8267ad300ea96ffb59efff3ae462c63522da4103e1eb7"),
-        ("gog-1.1-en", Music::Off, true, "b521b53008420a0c4bbdcd24abe0fc076773e1a55f4f7b91670bd8a3beabd981"),
+    // on purpose. The last column is the build with the offline help: on GOG it adds G3 (design
+    // leg 20's addendum, recorded 2026-12-08); 1.10's builds are the same either way, which the
+    // loop below proves by checking both builds against the one pin.
+    let reference: &[(&str, Music, bool, &str, bool)] = &[
+        ("1.10a-en", Music::Tracks, false, "1c0e2d5e1fd82a7d804963e8245f80c164859b8bdda19c8b359ca584d1c905fa", false),
+        ("1.10a-en", Music::Tracks, true, "bf04fe82622bf660c46cec90ac2434abbc7282d6ca686c970c8e50836181a585", false),
+        ("1.10a-en", Music::Off, false, "48fd1bff18f52c5c881b3a2f910a92d81e092cb4d0d89881bba72ecfa8b852f4", false),
+        ("1.10a-en", Music::Off, true, "45d32b8125bb19f34b891725e88e1aef40cb107ca31672f5334b64d630278b11", false),
+        ("gog-1.1-en", Music::Tracks, false, "d98e0b36a44b79acb28e08d78af4279765a519029fff0d8cf79b99eb448584e7", false),
+        ("gog-1.1-en", Music::Tracks, true, "a6896236b2c68a8d8b84d13f528629f055bb14dd294a19c4a32fced6568be8de", false),
+        ("gog-1.1-en", Music::Off, false, "5dc15af831f75a8b576722d266a81f2105c77f026b7baf19ed41036f02b7155e", false),
+        ("gog-1.1-en", Music::Off, true, "555b4268da6b538180222afec1eca47ec75bb6b5122c443cf89a6c8c819de430", false),
+        ("gog-1.1-en", Music::Tracks, false, "0599c17267f6c93179dbc7cbb56e5877129abd7d6cfe9b24a01865a2313add83", true),
+        ("gog-1.1-en", Music::Tracks, true, "635643ff1ed24b4c148f42a1c62c630ced17bb0e870167cc36f45c6362ee21d0", true),
+        ("gog-1.1-en", Music::Off, false, "3da8a4c3c77289a682712d3ce762925bb1b8180f1c7156c97c105d9d09df8d3a", true),
+        ("gog-1.1-en", Music::Off, true, "63c298d781e1db2195dc60293a3e0f17182e544eeb5903526603667c176cfe44", true),
     ];
     // Leg 19's Cybrid shop on (cybrids_for_sale) with the parts locked, and with refit
     // (cybrid_refit), Tracks, sharp: (edition, refit, sha256).
-    let shop_reference: &[(&str, bool, &str)] = &[
-        ("1.10a-en", false, "88228efd0478e3d3aaddfe9e0a271b799c7f1e04bf601bb624bcf1f77e6af2c7"),
-        ("1.10a-en", true, "e170a69895459f390ce8d971a412a474db78edbf8f8c705601635cc7302c4b55"),
-        ("gog-1.1-en", false, "2bead793be490b7c01ff682964e55a9cc90066d96ab685b35263726fdebef3e9"),
-        ("gog-1.1-en", true, "accf9edcf2b2076e47bea015dc23e02b57c385586fc9e66762a1799d5da64dcf"),
+    let shop_reference: &[(&str, bool, &str, bool)] = &[
+        ("1.10a-en", false, "d433cca50a323503060a670886344b9a371e792254f766105eee117f48cbf0ce", false),
+        ("1.10a-en", true, "25f8199b9cf54b6577c72d63f8ebc9e65ac1f9ef2932dd202c63f259202b574f", false),
+        ("gog-1.1-en", false, "0486af8e4bd6374c52724c13f195d613bd8805a86e5ace874cde169ea602345a", false),
+        ("gog-1.1-en", true, "2fd7d79861ef4e3d2e99c4f091720b9b7395c9b8807f3893e9dddf0f5f9dfbbd", false),
+        ("gog-1.1-en", false, "aec9479e74c8622dec7464cd312c5045d4fa0b2e16bb58075d7526e6b6e9516a", true),
+        ("gog-1.1-en", true, "c04f84d654760bf4a7aa54425b832c3879246adde4272e8bf7acb9e1f8039037", true),
     ];
     // Both DLL builds are the same file: GOG's with G2, D1 and D2 is 1.10's with D1 and D2
     // (recorded 2026-11-27, leg 15: D2, the crash when Save or Open is pressed).
@@ -1210,9 +1365,10 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
         assert_eq!(e.id, id);
         let table = patch::load(table_text(&e.exe_patches).unwrap()).unwrap();
         let map = cave::EngineMap::from_table(&table).unwrap();
-        for music in [Music::Tracks, Music::Off] {
+        // Both builds: with the offline help (G3 on GOG) and without it; 1.10 must not differ.
+        for (music, help) in [(Music::Tracks, false), (Music::Off, false), (Music::Tracks, true), (Music::Off, true)] {
             let o = GameOptions { music, ..GameOptions::from(&Settings::default()) };
-            let select = |p: &patch::Patch| exe_patch_selected(p, &o);
+            let select = |p: &patch::Patch| exe_patch_selected_with(p, &o, help);
             for smooth in [false, true] {
                 let mut b = exe.clone();
                 let pe = pe::Pe::parse(&b).unwrap();
@@ -1220,30 +1376,34 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
                 pe.neutralise_relocs(&mut b, &patch::ranges(&table, &select)).unwrap();
                 cave::apply(&mut b, smooth, false, false, &map).unwrap();
                 let got = editions::sha256_hex(&b);
-                println!("{id} {music:?} smooth={smooth} applied {applied:?} sha256 {got}");
-                let want = reference.iter().find(|r| r.0 == id && r.1 == music && r.2 == smooth).unwrap().3;
-                assert_eq!(got, want, "{id} {music:?} smooth={smooth}");
+                println!("{id} {music:?} smooth={smooth} help={help} applied {applied:?} sha256 {got}");
+                let gog_help = id == "gog-1.1-en" && help;
+                let want = reference.iter().find(|r| r.0 == id && r.1 == music && r.2 == smooth && r.4 == gog_help).unwrap().3;
+                assert_eq!(got, want, "{id} {music:?} smooth={smooth} help={help}");
                 checked += 1;
                 if let Some(d) = &dump {
-                    std::fs::write(d.join(format!("{id}-{music:?}-{}.exe", if smooth { "smooth" } else { "sharp" })), &b).unwrap();
+                    let h = if help { "-help" } else { "" };
+                    std::fs::write(d.join(format!("{id}-{music:?}-{}{h}.exe", if smooth { "smooth" } else { "sharp" })), &b).unwrap();
                 }
             }
         }
         // Leg 19's Cybrid shop on (cybrids_for_sale), parts locked and refit, default options, sharp.
-        for refit in [false, true] {
+        for (refit, help) in [(false, false), (true, false), (false, true), (true, true)] {
             let o = GameOptions { cybrids_for_sale: true, cybrid_refit: refit, ..GameOptions::from(&Settings::default()) };
-            let select = |p: &patch::Patch| exe_patch_selected(p, &o);
+            let select = |p: &patch::Patch| exe_patch_selected_with(p, &o, help);
             let mut b = exe.clone();
             let pe = pe::Pe::parse(&b).unwrap();
             patch::apply(&pe, &mut b, &table, &select).unwrap();
             pe.neutralise_relocs(&mut b, &patch::ranges(&table, &select)).unwrap();
             cave::apply(&mut b, false, true, refit, &map).unwrap();
             let got = editions::sha256_hex(&b);
-            println!("{id} Tracks smooth=false shop=true refit={refit} sha256 {got}");
-            assert_eq!(got, shop_reference.iter().find(|r| r.0 == id && r.1 == refit).unwrap().2, "{id} shop on, refit {refit}");
+            println!("{id} Tracks smooth=false shop=true refit={refit} help={help} sha256 {got}");
+            let gog_help = id == "gog-1.1-en" && help;
+            assert_eq!(got, shop_reference.iter().find(|r| r.0 == id && r.1 == refit && r.3 == gog_help).unwrap().2, "{id} shop on, refit {refit}, help {help}");
             checked += 1;
             if let Some(d) = &dump {
-                std::fs::write(d.join(format!("{id}-Tracks-sharp-shop1-refit{}.exe", u8::from(refit))), &b).unwrap();
+                let h = if help { "-help" } else { "" };
+                std::fs::write(d.join(format!("{id}-Tracks-sharp-shop1-refit{}{h}.exe", u8::from(refit))), &b).unwrap();
             }
         }
         let dtable = patch::load(table_text(&e.dll_patches).unwrap()).unwrap();
@@ -1257,7 +1417,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
             std::fs::write(dd.join(format!("{id}-CWARSDLL.DLL")), &d).unwrap();
         }
     }
-    assert!(checked == 6 || checked == 12, "{checked} builds checked");
+    assert!(checked == 12 || checked == 24, "{checked} builds checked");
 }
 
 // ----- leg 8: the first page identifies the source ------------------------------------------------

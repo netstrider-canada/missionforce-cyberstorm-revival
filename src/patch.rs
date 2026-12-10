@@ -33,7 +33,7 @@ pub struct Patch {
     pub credit: String,
     /// The patch puts back the original maker's bytes (an absolute address included) where the
     /// file still carries their relocation entry, so that entry must stay: [`ranges`] leaves
-    /// this patch out of relocation clean-up. Used by the GOG tables (G1a, G1b, G2).
+    /// this patch out of relocation clean-up. Used by the GOG tables (G1a, G1b, G2, G3).
     #[serde(default)]
     pub keep_relocs: bool,
 }
@@ -212,7 +212,7 @@ mod tests {
         for w in spans.windows(2) {
             assert!(w[0].1 <= w[1].0, "{} overlaps {}", w[0].2, w[1].2);
         }
-        for id in ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8", "M1"] {
+        for id in ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8"] {
             assert!(t.patch.iter().any(|p| p.id == id && !p.optional), "{id} is always applied");
         }
     }
@@ -306,7 +306,7 @@ mod tests {
         let p6 = hex_bytes(&g("P6").original).unwrap();
         assert_eq!(&p6[15..17], &[0x90, 0x90]);
         assert_eq!(g("P6").new, t110.patch.iter().find(|p| p.id == "P6").unwrap().new);
-        for id in ["G1a", "G1b"] {
+        for id in ["G1a", "G1b", "G3"] {
             assert!(g(id).keep_relocs, "{id}");
         }
         let maps = [&t110, &gog].map(|t| crate::cave::EngineMap::from_table(t).unwrap());
@@ -327,26 +327,45 @@ mod tests {
         assert!(gd.patch.iter().any(|p| p.id == "G2" && p.keep_relocs));
     }
 
-    /// M1 (design leg 17) in every executable table: always applied, 40 bytes, the original is the
-    /// manual viewer's command text and its four zero bytes, and the new text is `explorer`, a
-    /// space and exactly Revival's manual address, ending in a zero byte, so a change of address
-    /// cannot leave the game pointing at the old one.
-    #[test]
-    fn m1_opens_the_same_manual_address_as_revival_in_every_edition() {
-        let mut want = format!("explorer {}", crate::credits::MANUAL_URL).into_bytes();
-        want.push(0);
-        let mut orig = b"%sMANUAL\\MVIEWER2 -i %s METALSTO.MVB".to_vec();
-        orig.extend_from_slice(&[0; 4]);
-        for (name, text) in tables::EXE {
-            let t = load(text).unwrap();
-            let p = t.patch.iter().find(|p| p.id == "M1").unwrap_or_else(|| panic!("{name}: no M1"));
-            assert!(!p.optional, "{name}");
-            let (o, n) = (hex_bytes(&p.original).unwrap(), hex_bytes(&p.new).unwrap());
-            assert_eq!((o.len(), n.len()), (40, 40), "{name}");
-            assert_eq!(o, orig, "{name}: original");
-            assert_eq!(n, want, "{name}: new");
-            assert!(!n.contains(&b'%'), "{name}: no format fields");
+    /// The game's help command text `%sMANUAL\MVIEWER2 -i %s METALSTO.MVB` and its four zero
+    /// bytes, 40 bytes, at this address per executable table (leg 20a 1.1).
+    const HELP_TEXT_AT: [(&str, u32); 3] = [("cstorm-1.00a-en.toml", 0x00485b5c), ("cstorm-1.10a-en.toml", 0x0048beac), ("cstorm-gog-1.1-en.toml", 0x0048beac)];
+
+    /// The first patch (or the cave) in `t` that is named M1 or touches the 40 bytes at `va`.
+    fn touches_help_text(t: &Table, va: u32) -> Option<String> {
+        if let Some(p) = t.patch.iter().find(|p| p.id == "M1") {
+            return Some(p.id.clone());
         }
+        let clear = |start: u32, len: u32| start + len <= va || start >= va + 40;
+        for p in &t.patch {
+            if !clear(p.va, hex_bytes(&p.original).unwrap().len() as u32) {
+                return Some(p.id.clone());
+            }
+        }
+        crate::cave::EngineMap::from_table(t).unwrap().ranges().into_iter().find(|(c, n)| !clear(*c, *n)).map(|_| "P4".into())
+    }
+
+    /// M1 (design leg 17) is retired (design leg 20): in every executable table no patch is named
+    /// M1 and none touches the game's help command text, so the game keeps its original text and
+    /// runs Revival's help opener.
+    #[test]
+    fn the_help_command_text_is_the_games_own_in_every_edition() {
+        assert_eq!(tables::EXE.len(), HELP_TEXT_AT.len());
+        for (name, text) in tables::EXE {
+            let va = HELP_TEXT_AT.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}: no help text address")).1;
+            assert_eq!(touches_help_text(&load(text).unwrap(), va), None, "{name}");
+        }
+    }
+
+    /// Negative control: the 1.00 table with leg 17's M1 put back (its exact bytes) is caught.
+    #[test]
+    fn a_patch_over_the_help_command_text_is_caught() {
+        let m1 = "\n[[patch]]\nid = \"M1\"\nva = 0x00485b5c\noriginal = \"25 73 4d 41 4e 55 41 4c 5c 4d 56 49 45 57 45 52 32 20 2d 69 20 25 73 20 4d 45 54 41 4c 53 54 4f 2e 4d 56 42 00 00 00 00\"\nnew = \"65 78 70 6c 6f 72 65 72 20 68 74 74 70 73 3a 2f 2f 77 77 77 2e 63 6f 72 67 6f 2e 6f 72 67 2f 63 73 2d 68 65 6c 70 2f 00\"\neffect = \"leg 17\"\n";
+        let mut t = load(&format!("{}{m1}", tables::CSTORM_1_00A_EN)).unwrap();
+        assert_eq!(touches_help_text(&t, 0x00485b5c).as_deref(), Some("M1"));
+        // Renamed, the range check still catches it.
+        t.patch.last_mut().unwrap().id = "X9".into();
+        assert_eq!(touches_help_text(&t, 0x00485b5c).as_deref(), Some("X9"));
     }
 
     /// Group F (design leg 19): Y1 to Y5 (Y7 has its own test below) are in every executable table, always applied, the same

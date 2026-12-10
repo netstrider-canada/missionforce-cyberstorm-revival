@@ -114,9 +114,17 @@ echo "== release $ver ($stamp)"
 
 # A fresh clone must build what this run builds, so git may skip only the known build outputs.
 # (2026-11-19: the workspace's Python rule lib/ had silently kept libvorbis's sources out of git.)
+# Python byte-code caches and process-id files anywhere are scratch no build reads (2026-12-10:
+# another session's build leftovers).
 skipped=$(git ls-files --others --ignored --exclude-standard --directory -- . | grep -v -x -E \
-  'target/|tools/__pycache__/|resources/(WINMX\.(DLL|ini)|CSFIT\.DLL)|vendor/ogg-winmm/libs/lib(ogg|vorbis|vorbisfile)\.a|vendor/rtptool/target/' || true)
+  'target/|(.*/)?__pycache__/|.*\.pid|resources/(WINMX\.(DLL|ini)|CSFIT\.DLL|MVIEWER2\.EXE|WebView2Loader\.dll|help/(METALSTO\.chm|RBXIT-HELP-(LICENSE|README)\.txt))|vendor/ogg-winmm/libs/lib(ogg|vorbis|vorbisfile)\.a|vendor/rtptool/target/' || true)
 [ -z "$skipped" ] || { echo "git ignores files a fresh clone would need:"; echo "$skipped"; exit 2; }
+# The offline help (design leg 20) is a build input kept out of git until the maintainer has seen
+# the third party's files added (like the launcher music, it is supplied by the builder): without
+# it the launcher would build with no offline help, so the release stops here with one plain line.
+for f in METALSTO.chm RBXIT-HELP-LICENSE.txt RBXIT-HELP-README.txt; do
+  [ -s "resources/help/$f" ] || { echo "the offline help is not in the repository yet: put mj.Jernigan's r7 METALSTO.chm (SHA-256 7ceed687...28bf), its GPL-3 text as RBXIT-HELP-LICENSE.txt and Revival's note RBXIT-HELP-README.txt in $CRATE/resources/help/ (design leg 20); resources/help/$f is missing"; exit 2; }
+done
 
 echo "== 0. launcher music"
 music="${CYBERSTORM_LAUNCHER_MUSIC:-}"
@@ -193,6 +201,9 @@ echo "== 4. Windows build"
 # add to .cargo/config.toml's rustflags rather than replacing them.
 cargo_home=${CARGO_HOME:-$HOME/.cargo}
 remap="target.x86_64-pc-windows-gnu.rustflags=[\"--remap-path-prefix=$cargo_home=/cargo\", \"--remap-path-prefix=$CRATE=/build\"]"
+# The help opener (design leg 20) first, with the same path rewrite, so the launcher embeds this
+# build of it (tools/build-mviewer2.sh copies it to resources/MVIEWER2.EXE).
+tools/build-mviewer2.sh --config "$remap" > "$out/build-mviewer2.log" 2>&1 || { tail -20 "$out/build-mviewer2.log"; exit 1; }
 # The JSON stream names the build script's OUT_DIR, where build.rs wrote the credits text.
 out_dir=$(cargo build --release --target x86_64-pc-windows-gnu --config "$remap" --message-format=json-render-diagnostics \
   | python3 -I -c 'import json, sys

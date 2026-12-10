@@ -54,7 +54,7 @@ pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Choice {
-    /// The player ticked "Check for new versions of Revival when it starts". Off until they do.
+    /// The player ticked "Automatically check for new versions of Revival". Off until they do.
     pub check: bool,
     /// When the last check ran, in seconds since 1970 (UTC); 0 when never.
     pub last_check_unix: u64,

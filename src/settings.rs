@@ -39,6 +39,11 @@ pub enum Music {
     Off,
 }
 
+/// Which manual the game's Help menu and the Game manual button open (design leg 22; the two
+/// choices of leg 20's addendum as the maintainer revised it, 2026-12-09). Defined beside the help code, which the opener
+/// shares.
+pub use crate::helpmap::Manual;
+
 /// What happened the last time the game ran.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LastRun {
@@ -95,6 +100,9 @@ pub struct Settings {
     /// only meaningful with `cybrids_for_sale`, so [`Settings::normalise`] (run on load) turns
     /// it off when that is off.
     pub cybrid_refit: bool,
+    /// Which manual the help opens (design leg 22): Revival's window by default; an older file
+    /// without the key loads as that, and one saying `offline` too.
+    pub manual: Manual,
     /// The last run, if the game has been run from the launcher.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_run: Option<LastRun>,
@@ -118,9 +126,23 @@ impl Default for Settings {
             official_update: false,
             cybrids_for_sale: false,
             cybrid_refit: false,
+            manual: Manual::Revival,
             last_run: None,
         }
     }
+}
+
+/// The manual setting as Revival's help opener sees it (design leg 22): the opener runs from
+/// `<install>\game\MANUAL\` (install step 11), so `launcher.toml` is two folders above
+/// `opener_dir` ([`Settings::path_in`] of the install folder). A missing or unreadable file, or
+/// one that does not parse, gives the default, [`Manual::Revival`] (whose own fallback is the
+/// help viewer, then the web).
+pub fn manual_for_opener(opener_dir: &Path) -> Manual {
+    let Some(install) = opener_dir.parent().and_then(Path::parent) else { return Manual::default() };
+    std::fs::read_to_string(Settings::path_in(install))
+        .ok()
+        .and_then(|t| Settings::from_toml(&t).ok())
+        .map_or(Manual::default(), |s| s.manual)
 }
 
 impl Settings {
@@ -265,6 +287,44 @@ mod tests {
         std::fs::write(Settings::path_in(&dir), "cybrids_for_sale = true\n").unwrap();
         assert!(!Settings::load(&dir).unwrap().cybrid_refit);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A file written by another build, holding a key this build does not know, still loads:
+    /// the key is ignored, every known value is kept, and saving again leaves it out.
+    #[test]
+    fn a_key_from_another_build_is_ignored() {
+        let text = "fullscreen = false\ncybrids_for_sale = true\na_key_from_another_build = false\nmanual = \"online\"\n";
+        let s = Settings::from_toml(text).unwrap();
+        assert!(!s.fullscreen && s.cybrids_for_sale && s.manual == Manual::Online, "{s:?}");
+        assert!(!s.to_toml().unwrap().contains("a_key_from_another_build"));
+    }
+
+    /// Design leg 22 and leg 20's addendum: the manual setting defaults to Revival's window (an
+    /// older file without the key too, and the `offline` an earlier build saved), the recommended
+    /// settings have it, each choice round-trips, and the help opener reads it two folders up,
+    /// the default when the file is missing or unreadable.
+    #[test]
+    fn the_manual_setting_defaults_to_revivals_window_and_the_opener_reads_it() {
+        assert_eq!(Settings::from_toml("fullscreen = true\n").unwrap().manual, Manual::Revival);
+        assert_eq!(Settings::from_toml("manual = \"offline\"\n").unwrap().manual, Manual::Revival, "the old value");
+        assert_eq!(Settings::from_toml("manual = \"rbxit\"\n").unwrap().manual, Manual::Revival, "a development build's value");
+        assert_eq!(Settings::default().manual, Manual::Revival);
+        assert_eq!(Settings::recommended().manual, Manual::Revival);
+        for (m, word) in [(Manual::Revival, "revival"), (Manual::Online, "online")] {
+            let s = Settings { manual: m, ..Settings::default() };
+            let text = s.to_toml().unwrap();
+            assert!(text.contains(&format!("manual = \"{word}\"")), "{text}");
+            assert_eq!(Settings::from_toml(&text).unwrap(), s);
+        }
+        let root = std::env::temp_dir().join(format!("revival-manual-setting-{}", std::process::id()));
+        let opener = root.join("game").join("MANUAL");
+        std::fs::create_dir_all(&opener).unwrap();
+        assert_eq!(manual_for_opener(&opener), Manual::Revival, "no launcher.toml");
+        std::fs::write(Settings::path_in(&root), "manual = \"online\"\n").unwrap();
+        assert_eq!(manual_for_opener(&opener), Manual::Online);
+        std::fs::write(Settings::path_in(&root), "manual = \"sideways\"\n").unwrap();
+        assert_eq!(manual_for_opener(&opener), Manual::Revival, "an unreadable file");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

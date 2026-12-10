@@ -1,0 +1,41 @@
+/* The help opener's resources (MVIEWER2.EXE, design leg 20): its version block only.
+   Compiled by build.rs with windres, run inside resources/, and linked into the mviewer2 program
+   alone. The numbers come from Cargo.toml, as in app.rc. A program with no version block is one
+   of the features generic antivirus detections weigh (see app.rc). */
+#include <windows.h>
+
+#ifndef VER_MAJOR
+#define VER_MAJOR 0
+#define VER_MINOR 0
+#define VER_PATCH 0
+#define VER_STR "0.0.0"
+#endif
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     VER_MAJOR, VER_MINOR, VER_PATCH, 0
+PRODUCTVERSION  VER_MAJOR, VER_MINOR, VER_PATCH, 0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName",      "netstrider"
+      VALUE "FileDescription",  "CyberStorm Revival help opener"
+      VALUE "FileVersion",      VER_STR
+      VALUE "InternalName",     "MVIEWER2"
+      VALUE "LegalCopyright",   "Copyright (c) 2026 netstrider-canada. MIT licence."
+      VALUE "OriginalFilename", "MVIEWER2.EXE"
+      VALUE "ProductName",      "MissionForce: CyberStorm Revival"
+      VALUE "ProductVersion",   VER_STR
+      VALUE "Comments",         "Opens the game's manual in the Windows help viewer. Source: https://github.com/netstrider-canada/missionforce-cyberstorm-revival"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

@@ -10,11 +10,11 @@
 
 It is one file you run from any folder, with nothing else to install.
 
-![A battle on a 3440x1440 ultrawide screen with Bigger battlefield on](docs/images/battle-ultrawide-3440x1440.png)
-*A battle on a 3440x1440 ultrawide screen with Bigger battlefield on*
+![A battle on a 3440x1440 ultrawide screen with Show a bigger battlefield on](docs/images/battle-ultrawide-3440x1440.png)
+*A battle on a 3440x1440 ultrawide screen with Show a bigger battlefield on*
 
-![The main menu on a 4K screen with the smooth filter on](docs/images/main-menu-4k-smooth.png)
-*The main menu on a 4K screen with the smooth filter on*
+![The main menu on a 4K screen with the smoothing filter on](docs/images/main-menu-4k-smooth.png)
+*The main menu on a 4K screen with the smoothing filter on*
 
 ![The Revival launcher](docs/images/launcher.png)
 *The Revival launcher*
@@ -39,12 +39,14 @@ If you meet these requirements, you are ready to go! Follow these instructions t
 
 Use Revival and click **Play** any time you want to play.
 
+Click **Settings...** to change how the game looks and sounds. It has six tabs: **Your game** (your game version and screen size), **Picture**, **Sound**, **Cybrids**, **Manual** and **Updates**. **Manual** chooses which manual the game's Help menu and the **Game manual** button open: Revival's own manual window (the default; it shows the RBXIT manual at the screen you are on, offline, on Windows 10 and 11) or the CyberStorm Museum's copy online. If the chosen one cannot open, Revival tries the other, and Windows' older help viewer as a last resort. **Use recommended settings** puts back the recommended choices, and **Save** applies your choices to your copy of CyberStorm.
+
 ### Playing as the Cybrids
 
-Cybrids can be reverse engineered and deployed alongside your usual Hercs. This is experimental and off by default in **Settings**:
+Cybrids can be reverse engineered and deployed alongside your usual Hercs. This is optional and off by default, on the **Cybrids** tab of **Settings**:
 
-- **EXPERIMENTAL: Buy and sell Cybrid Hercs in the Herc Bay** adds Cybrids to the game's own list of Hercs for sale. You can buy Cybrid variants IF you have destroyed one of that variant in a campaign fight, AND if your rank allows it. Only fights played with Revival 0.3.0 or later count.
-- **EXPERIMENTAL: Let me customize my Cybrids** allows you to customize your Cybrids. When off (default), a Cybrid's fitting cannot be changed. When on, you can change any part your rank allows EXCEPT the battery.
+- **Enable buying and selling of Cybrids** adds Cybrids to the game's own list of Hercs for sale. You can buy Cybrid variants IF you have destroyed one of that variant in a campaign fight, AND if your rank allows it. Only fights played with Revival 0.3.0 or later count. When off, there are no player Cybrids.
+- **Enable Cybrid customization** lets you refit any part of your Cybrids with equipment your rank allows, EXCEPT its battery. When off (default), a Cybrid's fitting cannot be changed. It needs the first box ticked.
 
 ![Buying an Arachnus in the Herc Bay, with five Cybrids listed below the human Hercs](docs/images/cybrid-shop-2560x1440.png)
 *Buying an Arachnus in the Herc Bay, with five Cybrids listed below the human Hercs*
@@ -59,7 +61,7 @@ Some screens have no picture for a Cybrid yet: the turning picture on the upgrad
 ## What this tool doesn't do
 
 - It doesn't include the game. You need the original CD, version 1.00 (the North American English release), or the GOG release. The French and German discs are not supported yet but I'm happy to add support for them if someone provides one.
-- It doesn't change the game's layout. The menus, the base screens, the briefings and the movies are made larger as they are, with black bars at the sides on a wide screen. Only the battle can use the extra width, when `Bigger battlefield` is on.
+- It doesn't change the game's layout. The menus, the base screens, the briefings and the movies are made larger as they are, with black bars at the sides on a wide screen. Only the battle can use the extra width, when `Show a bigger battlefield` is on.
 - It doesn't do multiplayer. The modem and network play of 1996 is not restored.
 - Deploying Cybrids is for single-player campaigns. I haven't tested it in hot-seat or play-by-email games.
 - Cybrid turning picture and Herc Bay list pictures are currently blank, I'm working on this next.
@@ -67,7 +69,19 @@ Some screens have no picture for a Cybrid yet: the turning picture on the upgrad
 
 ## Privacy
 
-Revival collects nothing about you and sends nothing about you anywhere. It has no accounts, no analytics, no crash reporting and no advertising, and there is nothing to sell: I do not want your data. Revival itself only goes on the internet when you ask it to: to download Sierra's 1.1 update from the Internet Archive when you tick that box during an install, and, when you have turned on "Check for new versions", to ask GitHub for the newest Revival version number and to download that version when you press Update now. These are plain web requests that carry no more than any web page visit does. The project page, game manual, and 'report a problem buttons', and the game's help menu open in your browser. Problem reports are only transmitted if you approve. Everything Revival writes stays on your computer, in the game folder you chose and in your own app-data folder, and Uninstall removes it.
+Revival collects nothing about you and sends nothing about you anywhere. It has no accounts, no analytics, no crash reporting and no advertising, and there is nothing to sell: I do not want your data. Revival itself only goes on the internet when you ask it to: to download Sierra's 1.1 update from the Internet Archive when you tick that box during an install, and, when you have turned on "Automatically check for new versions of Revival", to ask GitHub for the newest Revival version number and to download that version when you press Update now. These are plain web requests that carry no more than any web page visit does. The project page and 'report a problem' buttons open in your browser. The game manual button and the game's help menu open the manual stored on your computer, in Revival's own window or Windows' help viewer, unless you choose the online manual in Settings. Problem reports are only transmitted if you approve. Everything Revival writes stays on your computer, in the game folder you chose and in your own app-data folder, and Uninstall removes it.
+
+## Accessibility
+
+- Everything works from the keyboard. Every button and box has its own unique Alt + underlined letter. Tab moves through a window in reading order, Ctrl+Tab changes Settings tabs, Enter presses the highlighted button and Esc cancels.
+- Every window fits a small screen. Settings fits a 1366 x 768 laptop screen at 100%, 125% and 150% Windows scaling.
+- Revival uses standard Windows buttons, boxes and fonts.
+- In Windows high-contrast mode, Revival's coloured text switches to your high-contrast colours.
+- A problem is always written out in words and never shown by colour alone.
+- Every setting says in plain words what it does when ON and when OFF.
+- In the game, the picture is made as large as your screen allows.
+
+Not tested yet: Narrator and other screen readers, and high-contrast mode on a real Windows PC. The game's own 1996 screens are unchanged.
 
 ## How it works
 
@@ -78,7 +92,7 @@ Revival is a single native Windows executable written in Rust, with no runtime t
 - **Free disk space.** The game multiplies free clusters by cluster size in 32 bits, which wraps on any large disk. The patch does the same sum in 64 bits and treats anything over 2 GB as plenty.
 - **Terrain colour cycling.** The animated water and lights update the palette through a call that does nothing on a modern desktop; an optional patch routes them through the surface's own colour table instead.
 - **Saving and loading.** The game code, during saving and loading, calls window objects that don't exist on current Windows and causes an error message to pop. The patch bypasses those calls to resolve the error messages.
-- **The game's help.** Help > `Contents` and `Get Help` started a 1996 manual viewer that doesn't work in Win 10/11, so the patch opens a website with it instead.
+- **The game's help.** Help > `Contents` and `Get Help` started a 1996 manual viewer that doesn't work in Win 10/11. Revival puts a small opener of its own at that viewer's name, which shows mj.Jernigan's rebuilt manual at the page for the screen you are on: in Revival's own window, drawn by the Edge engine (WebView2) that Windows already has, or in Windows' help viewer, or online, as you choose in Settings.
 - **Sound.** The disc's sound archives hold most effects as 4-bit ADPCM with the nibble order reversed from the usual, which no current codec plays. Revival unpacks the three archives, decodes every compressed sound to 16-bit PCM, rewrites the headers and repacks the archives in their original order.
 - **Music.** The tracks are read raw from the disc and stored as Ogg Vorbis. The game's CD-audio calls go to a renamed build of ogg-winmm (`WINMX.DLL`) placed beside the game; the executable's import of `WINMM.dll` is pointed at it, because Windows ignores a `winmm.dll` placed beside a program.
 - **Sierra's 1.1 update.** Sierra shipped the update as a self-applying patch program. Revival never runs it: it reads Sierra's patch data with a small open-source RTPatch reader, builds the updated files in memory from your disc's, checks every one against a fingerprint taken from Sierra's own patcher, and keeps them as a second untouched copy beside the disc's. The one file in the update that installed a long-closed online service is never unpacked. If anything does not match, the game is installed as version 1.00 and Revival says so.
@@ -91,7 +105,7 @@ The engine facts behind each patch (addresses, call sites, the settings record l
 
 - **Unit tests** run on every build without any game data: the archive and sound code round-trips synthetic archives and decodes a known ADPCM vector; the patcher refuses wrong original bytes; the code cave assembles to the bytes checked against a disassembly; the settings record is exactly 211 bytes; the disc table of contents is parsed from a captured byte dump.
 - **Byte-for-byte checks against a reference.** The sound fix was run on the three real archives and compared with the output of the community's existing patch: all three archives matched, byte for byte.
-- **Under Wine on Linux**, from an image of the original disc: the unpatched game is run first to prove it fails exactly as it does on Windows 10 and 11, then Revival installs and runs the patched game at full screen with a saved game loaded, on five screen sizes from 1366 x 768 to 5120 x 1440 and in a window dragged wide, tall and down to its smallest size, with the smooth filter off and on, and with clicks, the map menu and the movies checked at each size. The low-disk warning was checked on a disk that is really full (it still warns) and on one whose free space made the original overflow (it no longer warns). Uninstall was checked end to end: after an install, a desktop shortcut, a problem report and a saved game, Uninstall left only the saved game (moved to Documents) and a file the test had put in the game folder itself, and the registry exactly as it was.
+- **Under Wine on Linux**, from an image of the original disc: the unpatched game is run first to prove it fails exactly as it does on Windows 10 and 11, then Revival installs and runs the patched game at full screen with a saved game loaded, on five screen sizes from 1366 x 768 to 5120 x 1440 and in a window dragged wide, tall and down to its smallest size, with the smoothing filter off and on, and with clicks, the map menu and the movies checked at each size. The low-disk warning was checked on a disk that is really full (it still warns) and on one whose free space made the original overflow (it no longer warns). Uninstall was checked end to end: after an install, a desktop shortcut, a problem report and a saved game, Uninstall left only the saved game (moved to Documents) and a file the test had put in the game folder itself, and the registry exactly as it was.
 - **Every release is security and privacy scanned**: two antivirus engines and a check for personal details on the files that ship, and CodeQL on this source. Some antivirus programs may flag Revival by mistake, because it changes the game's EXE file (which malware also does). Revival lists its scan results and fingerprints on the [GitHub project page](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/releases), so you can check your copy. Every false alarm is reported to the antivirus company.
 
 ## Building
@@ -122,7 +136,8 @@ MissionForce: CyberStorm is by Dynamix and Sierra On-Line; the game is theirs an
 
 Revival builds on the work of others:
 
-- Revival follows on from [RBXIT](https://github.com/juanitogan/rbxit) by mj.Jernigan (juanitogan), the patch that fixed CyberStorm first. There would be no Revival without it. His wiki documents the sound archive and sound file formats, the cause of the silent sound effects and the address of the save and load crash, and his patched archives were the reference my sound fix was checked against. He also [rebuilt the game's help files](https://juanitogan.itch.io/cyberstorm-patch/devlog/80329/patch-release-7-recompiled-help-files) for modern Windows.
+- Revival follows on from [RBXIT](https://github.com/juanitogan/rbxit) by mj.Jernigan (juanitogan), the patch that fixed CyberStorm first. There would be no Revival without it. His wiki documents the sound archive and sound file formats, the cause of the silent sound effects and the address of the save and load crash, and his patched archives were the reference my sound fix was checked against. He also [rebuilt the game's help files](https://juanitogan.itch.io/cyberstorm-patch/devlog/80329/patch-release-7-recompiled-help-files) for modern Windows. Revival ships his rebuilt English manual unchanged, under its GPL-3 licence, and displays it in Revival's own manual window. Thank you, Matt, for being so open to sharing.
+- Microsoft's [WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/) loader (`WebView2Loader.dll`), shipped beside the manual opener under its own licence (`WebView2-LICENSE.txt`), and [libchm](https://github.com/accessware/libchm) (MIT licence), which Revival uses to unpack the manual's pages.
 - [ogg-winmm](https://github.com/ayuanx/ogg-winmm) by Toni Spets and the ayuanx fork, the CD-audio emulation library Revival installs beside the game as `WINMX.DLL`. It is a separate program under the GPL-2.0; its source is in [`vendor/ogg-winmm/`](vendor/ogg-winmm/) with its licence, and [`tools/build-ogg-winmm.sh`](tools/build-ogg-winmm.sh) is the exact build.
 - [libogg and libvorbis](https://xiph.org/) by the Xiph.Org Foundation (BSD licence), compiled into Revival to encode the music.
 - [rtptool](https://github.com/kr4uzi/rtptool) by Sandy Carter and contributors (MIT licence), the RTPatch reader Revival uses to read Sierra's 1.1 update data. Its source is in [`vendor/rtptool/`](vendor/rtptool/) with its licence.
@@ -130,7 +145,7 @@ Revival builds on the work of others:
 - The music, "Stranglehold" by Jeroen Tel (WAVE), [maniacsofnoise.com](https://www.maniacsofnoise.com/), is used with his written permission. It is his, not covered by Revival's MIT licence, and not in this repository: it is added when a release is built.
 - The [Internet Archive](https://archive.org/details/CSTORM11_EXE), which keeps Sierra's 1.1 update file available. Revival downloads it from there only when you ask for the update.
 - The icon is [Missile mech](https://game-icons.net/1x1/lorc/missile-mech.html) by Lorc from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured green on a dark tile. The banner on the main screen is [Space Backgrounds 3](https://opengameart.org/content/space-backgrounds-3) by Rawdanitsu, released under CC0, darkened and tinted green. [`tools/make-art.sh`](tools/make-art.sh) builds both from [`resources/art/`](resources/art/).
-- The [GOG forum](https://www.gog.com/forum/missionforce_cyberstorm/screen_resolution_options) and [DxWnd](https://sourceforge.net/projects/dxwnd/) communities, and the [CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum), for the resolution behaviour and the game's own help text. Game manual opens the Museum's [web copy of the manual](https://www.corgo.org/cs-help/).
+- The [GOG forum](https://www.gog.com/forum/missionforce_cyberstorm/screen_resolution_options) and [DxWnd](https://sourceforge.net/projects/dxwnd/) communities, and the [CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum), for the resolution behaviour and the game's own help text. The CyberStorm Museum manual choice opens the Museum's [web copy of the manual](https://www.corgo.org/cs-help/).
 - Playing as the Cybrids started with other people's work:
   - [supeab](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/issues/2) suggested it and pointed me to the fan notes. Thank you!
   - [The CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum) keeps this game's history alive and hosts those notes. [LeadProphet](https://github.com/LeadProphet) is the one who preserved them.

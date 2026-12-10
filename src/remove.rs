@@ -5,7 +5,7 @@
 //! `pristine\update-1.10\manifest.sha256`; the game files that come from the disc or are Revival's own
 //! outputs; Revival's files in the install folder; the shortcut, created parent folders and
 //! unchanged report zips recorded in `created.toml`; and Revival's settings and logs in
-//! `%LOCALAPPDATA%\CyberStormRevival` (with the downloaded update file). Saved games are listed apart, so the player can keep them.
+//! `%LOCALAPPDATA%\CyberStormRevival` (with the downloaded update file and the bundled help copy). Saved games are listed apart, so the player can keep them.
 //! Every other file is listed as kept. [`execute`] then deletes the plan's files one by one,
 //! moves or deletes the saves, and removes each folder Revival made only when it is empty.
 //!
@@ -28,6 +28,35 @@ use std::path::{Path, PathBuf};
 pub const INSTALL_FILES: [&str; 3] = ["audio-fix.sha256", "install.log", "launcher.toml"];
 /// Revival's own outputs in `game\`, besides the music tracks (CSFIT.DLL: design leg 14, D6).
 pub const GAME_OUTPUTS: [&str; 4] = ["CSTORM.SET", "WINMX.DLL", "WINMX.ini", "CSFIT.DLL"];
+/// Revival's offline help in `game\MANUAL\` (design leg 20): the four files install step 11
+/// writes, and the disc's 16-bit viewer it renamed. The help opener stands at the disc viewer's
+/// name, so on a disc install that name is a disc file anyway; on GOG, which has no `MANUAL`
+/// folder, only this list makes it Revival's. The renamed viewer is deleted with the rest rather
+/// than renamed back: Remove takes the disc's whole `MANUAL` folder away, so the end state is the
+/// same and the plan stays a list of files to delete.
+pub const HELP_OUTPUTS: [&str; 7] = [
+    "MANUAL\\METALSTO.chm",
+    "MANUAL\\MVIEWER2.EXE",
+    "MANUAL\\MVIEWER2.EXE.orig",
+    "MANUAL\\RBXIT-HELP-LICENSE.txt",
+    "MANUAL\\RBXIT-HELP-README.txt",
+    "MANUAL\\WebView2Loader.dll",
+    "MANUAL\\WebView2-LICENSE.txt",
+];
+
+/// The pages Revival unpacked into `pages_dir` for its manual window (leg 20's addendum of
+/// 2026-12-09), as paths relative to `pages_dir`, lower case, `\\`-joined: every file its
+/// [`crate::helpmap::PAGES_MANIFEST`] lists, and the manifest itself. No manifest: none, so a
+/// folder Revival did not write keeps everything.
+fn page_files(pages_dir: &Path) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let Ok(text) = fs::read_to_string(pages_dir.join(crate::helpmap::PAGES_MANIFEST)) else { return out };
+    if let Ok(list) = parse_manifest(&text) {
+        out.extend(list.into_iter().map(|(p, _)| p.replace('/', "\\").to_ascii_lowercase()));
+        out.insert(crate::helpmap::PAGES_MANIFEST.to_ascii_lowercase());
+    }
+    out
+}
 /// Revival's files in its data folder, besides the logs: its records, the music choice (leg 9)
 /// and the update choice (leg 12).
 pub const DATA_FILES: [&str; 5] =
@@ -200,9 +229,12 @@ fn plan_install(dest: &Path, protected: &[PathBuf], p: &mut RemovePlan) -> Resul
     }
     // 2 and 3. The game folder: disc files and Revival's outputs go; saves are set apart.
     let game = dest.join(GAME);
+    let manual_pages = crate::install::find_ci(&game, "MANUAL").map(|m| m.join(crate::helpmap::PAGES_DIR)).unwrap_or_default();
+    let pages = page_files(&manual_pages);
     for f in files_under(&game)? {
         let r = rel(&f, &game).unwrap_or_default();
         let lower = r.to_ascii_lowercase();
+        let revival_page = rel(&f, &manual_pages).is_some_and(|pr| pages.contains(&pr.to_ascii_lowercase()));
         let top_level = !r.contains('\\');
         // The game writes CSTORM.SET into its current folder, which its save dialog can move
         // (to QSTART\, for one), so that file is the game's wherever it is.
@@ -211,6 +243,8 @@ fn plan_install(dest: &Path, protected: &[PathBuf], p: &mut RemovePlan) -> Resul
             || is_music_track(&r)
             || game_settings
             || (top_level && GAME_OUTPUTS.iter().any(|o| o.eq_ignore_ascii_case(&r)))
+            || HELP_OUTPUTS.iter().any(|o| o.eq_ignore_ascii_case(&r))
+            || revival_page
         {
             p.delete.push(f);
         } else if lower.ends_with(".cbs") || lower.ends_with(".cbm") {
@@ -293,10 +327,33 @@ pub fn plan(w: &Where, created: &Created) -> Result<RemovePlan> {
             }
         }
     }
+    // The bundled manual copy the Game manual button made before any install (design leg 22):
+    // its files by name and the pages its manifest lists.
+    let manual = w.data_dir.join(crate::helpmap::BUNDLED_DIR);
+    if let Ok(rd) = fs::read_dir(&manual) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if crate::helpmap::BUNDLED_FILES.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
+                p.delete.push(e.path());
+            }
+        }
+    }
+    let bundled_pages = manual.join(crate::helpmap::PAGES_DIR);
+    let listed = page_files(&bundled_pages);
+    for f in files_under(&bundled_pages)? {
+        if rel(&f, &bundled_pages).is_some_and(|r| listed.contains(&r.to_ascii_lowercase())) {
+            p.delete.push(f);
+        }
+    }
+    // WebView2's user data folder for the manual window (leg 20's addendum): all of it is the
+    // browser engine's, made for Revival alone.
+    let webview = w.data_dir.join(crate::helpmap::WEBVIEW_DATA_DIR);
+    p.delete.extend(files_under(&webview)?);
     let logs = w.data_dir.join("logs");
     if let Ok(rd) = fs::read_dir(&logs) {
         for e in rd.flatten() {
-            if is_log_name(&e.file_name().to_string_lossy()) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if is_log_name(&name) || name.eq_ignore_ascii_case(crate::helpmap::WINDOW_LOG) {
                 p.delete.push(e.path());
             }
         }
@@ -304,6 +361,11 @@ pub fn plan(w: &Where, created: &Created) -> Result<RemovePlan> {
     // 6. Folders, deepest first, each removed only when empty (the install folder's are in already).
     p.dirs.push(logs);
     p.dirs.push(downloads);
+    p.dirs.extend(dirs_under(&bundled_pages));
+    p.dirs.push(bundled_pages);
+    p.dirs.push(manual);
+    p.dirs.extend(dirs_under(&webview));
+    p.dirs.push(webview);
     p.dirs.push(w.data_dir.to_path_buf());
     for d in created.created_dirs.iter().rev() {
         let d = PathBuf::from(d);

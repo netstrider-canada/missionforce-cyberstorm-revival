@@ -57,6 +57,7 @@ fn each_licence_keeps_every_word() {
         ("libvorbis", "vendor/libvorbis/COPYING"),
         ("rtptool", "vendor/rtptool/LICENSE"),
         ("ogg-winmm", "vendor/ogg-winmm/LICENSE.txt"),
+        ("Microsoft WebView2 loader", "resources/help/WebView2-LICENSE.txt"),
     ];
     if music::built_in().is_some() {
         files.push(("libxmp-lite", "vendor/libxmp-lite/LICENSE"));

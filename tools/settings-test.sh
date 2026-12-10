@@ -10,11 +10,11 @@
 #   existing Revival install, its data folder or C:\Games in the prefix.
 # Checks (each prints ok or FAIL):
 #   1. Install from the disc finishes.
-#   2. Settings: change Apply a smooth filter, Bigger battlefield, the opening movie and Animate water
+#   2. Settings: change Apply a smoothing filter, Show a bigger battlefield, the opening movie and Animate water
 #      and lights, then Save: the window closes, the log says the folder was rebuilt, launcher.toml
 #      holds all four new values, and the game folder changed with them (CSTORM.SET bytes 0x00 and
 #      0x18, and the game program, which carries the smooth flag and the water patch).
-#   3. Settings again, change Apply a smooth filter, Cancel: launcher.toml and the game folder are
+#   3. Settings again, change Apply a smoothing filter, Cancel: launcher.toml and the game folder are
 #      unchanged.
 #   4. Play starts the real game: the log says so, and the game's own window is up and still
 #      running after 15 seconds, with no Revival window on screen beside it (Play hides itself

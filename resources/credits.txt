@@ -8,7 +8,7 @@ Revival is a fan-made program. It is not made by, affiliated with or endorsed by
 
 PRIVACY
 
-Revival collects nothing about you and sends nothing about you anywhere. It has no accounts, no analytics, no crash reporting and no advertising, and there is nothing to sell: I do not want your data. Revival itself only goes on the internet when you ask it to: to download Sierra's 1.1 update from the Internet Archive when you tick that box during an install, and, when you have turned on "Check for new versions", to ask GitHub for the newest Revival version number and to download that version when you press Update now. These are plain web requests that carry no more than any web page visit does. The Project page, Game manual and Report a problem buttons only open a page in your browser; a problem report is sent only if you post it yourself. Everything Revival writes stays on your computer, in the game folder you chose and in your own app-data folder, and Uninstall removes it.
+Revival collects nothing about you and sends nothing about you anywhere. It has no accounts, no analytics, no crash reporting and no advertising, and there is nothing to sell: I do not want your data. Revival itself only goes on the internet when you ask it to: to download Sierra's 1.1 update from the Internet Archive when you tick that box during an install, and, when you have turned on "Check for new versions", to ask GitHub for the newest Revival version number and to download that version when you press Update now. These are plain web requests that carry no more than any web page visit does. The Project page and Report a problem buttons only open a page in your browser, and the Game manual button and the game's help open the manual stored on your computer unless you choose the online one in Settings; a problem report is sent only if you post it yourself. Everything Revival writes stays on your computer, in the game folder you chose and in your own app-data folder, and Uninstall removes it.
 
 SIERRA'S OFFICIAL 1.1 UPDATE
 
@@ -16,7 +16,7 @@ The optional 1.1 update is Sierra's own CSTORM11.EXE, kept by the Internet Archi
 
 THANKS
 
-Revival follows on from RBXIT by mj.Jernigan (juanitogan), https://github.com/juanitogan/rbxit, the patch that fixed CyberStorm first. His write-ups of the sound formats and the save crash showed the way, and there would be no Revival without his work. The GOG forum, DxWnd and CyberStorm Museum communities, for the resolution behaviour and the game's own help text; the Museum's web copy of the manual (https://www.corgo.org/cs-help/) is what Revival's Game manual button opens.
+Revival follows on from RBXIT by mj.Jernigan (juanitogan), https://github.com/juanitogan/rbxit, the patch that fixed CyberStorm first. His write-ups of the sound formats and the save crash showed the way, and there would be no Revival without his work. Revival ships his rebuilt English manual unchanged, under its GPL-3 licence, and displays it in Revival's own manual window. Thank you, Matt, for being so open to sharing. The GOG forum, DxWnd and CyberStorm Museum communities, for the resolution behaviour and the game's own help text; the Museum's web copy of the manual (https://www.corgo.org/cs-help/) is what the CyberStorm Museum manual choice opens.
 
 Playing as the Cybrids started with other people's work. supeab suggested it and pointed me to the fan notes. Thank you!
 

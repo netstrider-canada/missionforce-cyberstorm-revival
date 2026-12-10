@@ -36,7 +36,7 @@ BEGIN
     PUSHBUTTON      "Project p&age", IDC_WELCOME_PROJECT, 10, 148, 80, 16
     LTEXT           "Bring you to the Revival project page where you can report bugs, request enhancements, or just chat.", -1, 98, 148, 232, 18
     PUSHBUTTON      "&Game manual", IDC_WELCOME_MANUAL, 10, 174, 80, 16
-    LTEXT           "Read the game's manual (the Herc Commander's Guide) in your browser.", -1, 98, 174, 232, 18
+    LTEXT           "Read the game's manual (the Herc Commander's Guide).", -1, 98, 174, 232, 18
     PUSHBUTTON      "&Uninstall...", IDC_WELCOME_REMOVE, 10, 200, 80, 16
     LTEXT           "Uninstalls anything this launcher has installed. Your save games are kept.", -1, 98, 200, 232, 18
 #ifdef REVIVAL_MUSIC
@@ -80,7 +80,7 @@ BEGIN
     LTEXT           "", IDC_INSTALL_STATUS, 16, 50, 274, 32, SS_NOPREFIX | NOT WS_VISIBLE
     /* page 5: CyberStorm was installed and patched */
     AUTOCHECKBOX    "Put a shortcut to the launcher on my &Desktop", IDC_INSTALL_SHORTCUT, 16, 30, 274, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
-    AUTOCHECKBOX    "Check for new &versions of Revival when it starts", IDC_INSTALL_UPDATES, 16, 44, 274, 10, WS_TABSTOP | NOT WS_VISIBLE
+    AUTOCHECKBOX    "Automatically check for new &versions of Revival", IDC_INSTALL_UPDATES, 16, 44, 274, 10, WS_TABSTOP | NOT WS_VISIBLE
     LTEXT           "", IDC_INSTALL_UPDATES_NOTE, 28, 56, 262, 18, SS_NOPREFIX | NOT WS_VISIBLE
     LTEXT           "", IDC_INSTALL_DONE_NOTE, 16, 78, 274, 40, SS_NOPREFIX | NOT WS_VISIBLE
     /* buttons; Next and Install share one place, one shown at a time; Finish stands alone in Cancel's place */
@@ -91,43 +91,74 @@ BEGIN
     PUSHBUTTON      "Cancel", IDC_INSTALL_CANCEL, 235, 124, 55, 14
 END
 
-/* ---- 3. Settings -------------------------------------------------------------------- */
-IDD_SETTINGS DIALOGEX 0, 0, 300, 312
+/* ---- 3. Settings (design leg 22: four tabs) ----------------------------------------- */
+/* One template with a tab control: every page's controls are here, each page starting at the
+   same top-left inside the tab's page area, and a page change shows one page's controls and
+   hides the rest (settings_screen.rs, PAGES). The tab control comes last (see its line); the
+   status line and the three buttons sit below it and act on every page. Pages after the first start
+   hidden. Alt letters are unique across the whole window: a letter for a control on another
+   page switches to that page first. */
+IDD_SETTINGS DIALOGEX 0, 0, 300, 224
 STYLE CS_DLG_STYLE
 EXSTYLE WS_EX_APPWINDOW
 CAPTION "Game settings"
 FONT 9, "Segoe UI", 400, 0, 1
 BEGIN
-    LTEXT           "Your screen:", IDC_SET_SCREEN, 10, 10, 280, 8, SS_NOPREFIX
-    LTEXT           "", IDC_SET_VERSION, 10, 21, 280, 8, SS_NOPREFIX
-    LTEXT           "The picture is made as large as your screen or window allows.", -1, 10, 33, 280, 8
-    AUTORADIOBUTTON "&Full screen", IDC_SET_FULLSCREEN, 10, 47, 90, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "&Window mode (fully adjustable)", IDC_SET_WINDOW, 110, 47, 180, 10
-    AUTOCHECKBOX    "A&pply a smooth filter", IDC_SET_SMOOTH, 10, 61, 280, 10, WS_GROUP | WS_TABSTOP
-    LTEXT           "Off: how 1996 game drew them, jagged", -1, 22, 72, 268, 8
-    LTEXT           "On: smoothing filter applied, less jagged, but some sharp details lost", -1, 22, 83, 268, 8
-    AUTOCHECKBOX    "&Bigger battlefield: see much more of the map on modern monitors and resolutions", IDC_SET_EXTRA_TERRAIN, 10, 96, 280, 18, BS_MULTILINE | BS_TOP | WS_TABSTOP
-    LTEXT           "Off: the original 1996 view.", -1, 22, 115, 268, 8
-    AUTOCHECKBOX    "Show &hints in the menu bar", IDC_SET_HINT_ON_MENU, 10, 128, 280, 10, WS_TABSTOP
-    LTEXT           "Off: hints show under the map.", -1, 22, 139, 268, 8
-    AUTOCHECKBOX    "Play the &opening movie", IDC_SET_PLAY_INTRO, 10, 152, 145, 10, WS_TABSTOP
-    AUTOCHECKBOX    "&Animate water and lights", IDC_SET_COLOUR_FIX, 10, 166, 145, 10, WS_TABSTOP
-    LTEXT           "&Music:", -1, 160, 153, 34, 8
-    COMBOBOX        IDC_SET_MUSIC, 196, 151, 80, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "&Volume:", -1, 160, 167, 34, 8
-    EDITTEXT        IDC_SET_VOLUME, 196, 165, 40, 12, ES_NUMBER
-    LTEXT           "0 to 100", -1, 240, 167, 50, 8
-    AUTOCHECKBOX    "Check for &new versions of Revival when it starts", IDC_SET_UPDATES, 10, 180, 280, 10, WS_TABSTOP
-    LTEXT           "", IDC_SET_UPDATES_NOTE, 22, 191, 268, 16, SS_NOPREFIX
-    GROUPBOX        "Cybrids", -1, 6, 210, 288, 70
-    AUTOCHECKBOX    "EXPERIMENTAL: Buy and sell &Cybrid Hercs in the Herc Bay", IDC_SET_CYBRIDS, 12, 222, 276, 10, WS_TABSTOP
-    LTEXT           "You can buy and sell Cybrid Hercs IF you have destroyed at least one of that kind in the past and your rank allows it.", -1, 24, 233, 264, 16
-    AUTOCHECKBOX    "EXPERIMENTAL: &Let me customize my Cybrids", IDC_SET_CYBRID_REFIT, 12, 252, 276, 10, WS_TABSTOP
-    LTEXT           "Off: player Cybrids cannot be refit. On: you can refit any part of your Cybrids that your rank allows, except its battery.", -1, 24, 263, 264, 16
-    LTEXT           "", IDC_SET_STATUS, 10, 282, 280, 10, SS_NOPREFIX
-    PUSHBUTTON      "Use &recommended settings", IDC_SET_RECOMMENDED, 10, 294, 110, 14
-    DEFPUSHBUTTON   "&Save", IDC_SET_SAVE, 165, 294, 60, 14
-    PUSHBUTTON      "Cancel", IDC_SET_CANCEL, 230, 294, 60, 14
+    /* page 1: Your game (the owner's wording, 2026-12-09; the version and screen are filled in at
+       run time, both in one box so they sit together). settings_screen.rs sizes each box to its
+       text at run time and stacks them 8 units apart, so the gaps stay even when a note takes one
+       line on Windows and two under Wine, or a long edition name wraps; the places here are the
+       Wine layout and must leave room for two lines each (the text-fits test) */
+    LTEXT           "", IDC_SET_VERSION, 10, 24, 280, 16, SS_NOPREFIX
+    LTEXT           "Please use the tabs above to customize each part of Revival: Picture, Sound, Cybrids, Manual and (Automatic) Updates.", IDC_SET_TABS_NOTE, 10, 48, 280, 16
+    LTEXT           "Use the ""Use recommended settings"" button to select all recommended Revival settings.", IDC_SET_RECOMMENDED_NOTE, 10, 72, 280, 16
+    LTEXT           "Press Save to re-apply your selected Revival settings to your copy of CyberStorm.", IDC_SET_SAVE_NOTE, 10, 96, 280, 16
+    /* page 2: Picture */
+    LTEXT           "The picture is made as large as your screen or window allows.", IDC_SET_PICTURE_NOTE, 10, 24, 280, 8, NOT WS_VISIBLE
+    AUTORADIOBUTTON "&Full screen", IDC_SET_FULLSCREEN, 10, 38, 90, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
+    AUTORADIOBUTTON "&Window mode (fully adjustable)", IDC_SET_WINDOW, 110, 38, 180, 10, NOT WS_VISIBLE
+    AUTOCHECKBOX    "A&pply a smoothing filter", IDC_SET_SMOOTH, 10, 52, 280, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "ON: Less jagged, but sharp details are lost. OFF: Jagged but clear, as the original game drew it.", IDC_SET_SMOOTH_NOTE, 22, 63, 268, 16, NOT WS_VISIBLE
+    AUTOCHECKBOX    "Show a &bigger battlefield", IDC_SET_EXTRA_TERRAIN, 10, 82, 280, 10, WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "ON: Battlefield expands to the size of your window. OFF: The original game's view: fixed, small.", IDC_SET_EXTRA_TERRAIN_NOTE, 22, 93, 268, 16, NOT WS_VISIBLE
+    AUTOCHECKBOX    "&Animate water and lights", IDC_SET_COLOUR_FIX, 10, 112, 280, 10, WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "ON: Water and lights are animated. OFF: They are static.", IDC_SET_COLOUR_FIX_NOTE, 22, 123, 268, 8, NOT WS_VISIBLE
+    AUTOCHECKBOX    "Show &hints in the menu bar", IDC_SET_HINT_ON_MENU, 10, 134, 280, 10, WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "ON: Hints show in the menu bar. OFF: Hints show under the map.", IDC_SET_HINT_NOTE, 22, 145, 268, 8, NOT WS_VISIBLE
+    /* page 3: Sound */
+    AUTOCHECKBOX    "Play the &opening movie", IDC_SET_PLAY_INTRO, 10, 24, 280, 10, WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "ON: Intro video is played every start. OFF: It does not play.", IDC_SET_PLAY_INTRO_NOTE, 22, 35, 268, 8, NOT WS_VISIBLE
+    LTEXT           "&Music:", IDC_SET_MUSIC_NOTE, 10, 51, 34, 8, NOT WS_VISIBLE
+    COMBOBOX        IDC_SET_MUSIC, 46, 49, 80, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "&Volume:", IDC_SET_VOLUME_NOTE, 10, 67, 34, 8, NOT WS_VISIBLE
+    EDITTEXT        IDC_SET_VOLUME, 46, 65, 40, 12, ES_NUMBER | NOT WS_VISIBLE
+    LTEXT           "0 to 100", IDC_SET_VOLUME_RANGE_NOTE, 90, 67, 50, 8, NOT WS_VISIBLE
+    /* page 4: Cybrids (the owner's wording, 2026-12-09) */
+    LTEXT           "These OPTIONAL settings allow you to reverse-engineer defeated Cybrids and deploy them as part of your fleet.", IDC_SET_CYBRIDS_INTRO_NOTE, 10, 24, 280, 16, NOT WS_VISIBLE
+    AUTOCHECKBOX    "&Enable buying and selling of Cybrids", IDC_SET_CYBRIDS, 10, 44, 280, 10, WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "ON: You can buy and sell Cybrid Hercs IF you have destroyed at least one of that kind in the past AND your rank allows it. OFF: No player-Cybrids.", IDC_SET_CYBRIDS_NOTE, 22, 55, 268, 24, NOT WS_VISIBLE
+    LTEXT           "NOTE: Only Cybrids destroyed with Revival 0.3.0 or later count, as any save game before at least 0.3.0 did NOT count types of kills.", IDC_SET_CYBRIDS_KILLS_NOTE, 22, 79, 268, 16, NOT WS_VISIBLE
+    AUTOCHECKBOX    "Enable &Cybrid customization", IDC_SET_CYBRID_REFIT, 10, 103, 280, 10, WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "ON: You can refit any part of your Cybrids with equipment your rank allows EXCEPT its battery. OFF: Player-Cybrids cannot be refit.", IDC_SET_CYBRID_REFIT_NOTE, 22, 114, 268, 24, NOT WS_VISIBLE
+    /* page 5: Manual (the owner's wording, 2026-12-09, and leg 20's addendum as he revised it: two
+       choices, the first the default) */
+    LTEXT           "Select the manual you would prefer to use:", IDC_SET_MANUAL_NOTE, 10, 24, 280, 8, NOT WS_VISIBLE
+    AUTORADIOBUTTON "Rev&ival's offline RBXIT manual (recommended)", IDC_SET_MANUAL_REVIVAL, 10, 38, 280, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "The RBXIT manual in a modern window. Opens the help page for the game screen you currently have open. Works offline. Windows 10 and 11.", IDC_SET_MANUAL_REVIVAL_NOTE, 22, 49, 268, 16, NOT WS_VISIBLE
+    AUTORADIOBUTTON "O&nline CyberStorm Museum manual", IDC_SET_MANUAL_ONLINE, 10, 71, 280, 10, NOT WS_VISIBLE
+    LTEXT           "Opens manual in your browser. You need to find the correct help page after opening. Needs internet. Works on all OSs.", IDC_SET_MANUAL_ONLINE_NOTE, 22, 82, 268, 16, NOT WS_VISIBLE
+    /* page 6: Updates */
+    AUTOCHECKBOX    "A&utomatically check for new versions of Revival", IDC_SET_UPDATES, 10, 24, 280, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "", IDC_SET_UPDATES_NOTE, 22, 35, 268, 16, SS_NOPREFIX | NOT WS_VISIBLE
+    /* shared: below the tabs, on every page */
+    LTEXT           "", IDC_SET_STATUS, 10, 190, 280, 10, SS_NOPREFIX
+    PUSHBUTTON      "Use &recommended settings", IDC_SET_RECOMMENDED, 10, 204, 110, 14
+    DEFPUSHBUTTON   "&Save", IDC_SET_SAVE, 165, 204, 60, 14
+    PUSHBUTTON      "Cancel", IDC_SET_CANCEL, 230, 204, 60, 14
+    /* the tabs: last in the template, so under the page controls and never painting over them
+       (WS_CLIPSIBLINGS); Tab order is a cycle, so it still runs tabs, page, buttons, tabs, and
+       the window opens with the focus on the tabs */
+    CONTROL         "", IDC_SET_TABS, "SysTabControl32", WS_GROUP | WS_TABSTOP | WS_CLIPSIBLINGS, 4, 4, 292, 182
 END
 
 /* ---- 4. Play ------------------------------------------------------------------------ */

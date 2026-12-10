@@ -791,11 +791,22 @@ impl Screen for InstallScreen {
     }
 
     fn text_colour(&self, id: u16) -> Option<u32> {
-        match id {
-            IDC_INSTALL_HEAD => Some(HEADING_COLOUR),
-            IDC_INSTALL_DEST_NOTE if self.dest_problem.is_some() => Some(PROBLEM_COLOUR),
-            _ => None,
-        }
+        colour_for(id, self.dest_problem.is_some(), win::high_contrast())
+    }
+}
+
+/// The text colour of control `id`: the heading's blue, the red of a folder note that names a
+/// problem (`problem`), or `None` (the system's colour) for every other control and for every
+/// control while high contrast is on, so the player's theme decides (design leg 22, rule 6).
+/// The note says the problem in words either way; the red only adds to it.
+fn colour_for(id: u16, problem: bool, high_contrast: bool) -> Option<u32> {
+    if high_contrast {
+        return None;
+    }
+    match id {
+        IDC_INSTALL_HEAD => Some(HEADING_COLOUR),
+        IDC_INSTALL_DEST_NOTE if problem => Some(PROBLEM_COLOUR),
+        _ => None,
     }
 }
 
@@ -875,6 +886,17 @@ mod tests {
         let p = |step, fraction| Progress { step, steps: 12, name: "", detail: String::new(), fraction, warning: None };
         assert_eq!(overall(&p(1, 0.0)), (0, 12_000));
         assert_eq!(overall(&p(7, 0.5)), (6_500, 12_000));
+    }
+
+    #[test]
+    fn high_contrast_leaves_every_colour_to_the_system() {
+        for id in [IDC_INSTALL_HEAD, IDC_INSTALL_DEST_NOTE, IDC_INSTALL_HINT] {
+            assert_eq!(colour_for(id, true, true), None, "{id} keeps a fixed colour in high contrast");
+        }
+        assert_eq!(colour_for(IDC_INSTALL_HEAD, false, false), Some(HEADING_COLOUR));
+        assert_eq!(colour_for(IDC_INSTALL_DEST_NOTE, true, false), Some(PROBLEM_COLOUR));
+        assert_eq!(colour_for(IDC_INSTALL_DEST_NOTE, false, false), None);
+        assert_eq!(colour_for(IDC_INSTALL_HINT, true, false), None);
     }
 
     #[test]

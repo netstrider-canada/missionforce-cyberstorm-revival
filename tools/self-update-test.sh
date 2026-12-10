@@ -20,7 +20,7 @@
 # Checks (each prints ok or FAIL):
 #   1. Install from the disc; Finish on the last page leaves the check off: no update.toml, and
 #      no "update check" line in the log (off means no request at all).
-#   2. Settings: tick "Check for new versions" (Alt+N) and Save: update.toml says check = true.
+#   2. Settings: tick "Automatically check for new versions of Revival" (Alt+U, on the Updates tab) and Save: update.toml says check = true.
 #      Start again: the log has an "update check:" line within 60 s.
 #   3. Start with --update-from <good folder>: the offer is logged; the install record is then
 #      made to say Revival 0.0.1 built the game; the notice link (Shift+Tab, Enter) starts
@@ -120,7 +120,7 @@ echo "== 2. turn it on in Settings"
 keys "$WELCOME" alt+s
 wait_for 20 has "$SETTINGS" || bad "no Settings window"
 import -window root "$SHOTS/settings.png" 2>/dev/null || true
-keys "$SETTINGS" alt+n alt+s
+keys "$SETTINGS" alt+u alt+s
 wait_for 120 bash -c "! xdotool search --name '^$SETTINGS\$' >/dev/null 2>&1" || bad "Settings is still open after Save"
 grep -q -x 'check = true' "$CHOICE" 2>/dev/null && ok "update.toml: check = true" || bad "update.toml does not say check = true"
 stop; mark

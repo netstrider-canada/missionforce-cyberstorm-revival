@@ -18,7 +18,7 @@ pub const IDB_BANNER: u16 = 2;
 pub const IDD_WELCOME: u16 = 100;
 /// Installing from the disc or a folder copy of it.
 pub const IDD_INSTALL: u16 = 101;
-/// Display, terrain, hint, intro and music settings.
+/// Settings, in six tabs: Your game, Picture, Sound, Cybrids, Manual, Updates (design leg 22).
 pub const IDD_SETTINGS: u16 = 102;
 /// Shown while the game runs.
 pub const IDD_PLAY: u16 = 103;
@@ -99,7 +99,7 @@ pub const IDC_INSTALL_STATUS: u16 = 1126;
 pub const IDC_INSTALL_SHORTCUT: u16 = 1130;
 /// Done: the note.
 pub const IDC_INSTALL_DONE_NOTE: u16 = 1131;
-/// Done: "Check for new versions of Revival when it starts" (design leg 12; unticked).
+/// Done: "Automatically check for new versions of Revival" (design leg 12; unticked).
 pub const IDC_INSTALL_UPDATES: u16 = 1132;
 /// Done: the line under it saying what the check sends.
 pub const IDC_INSTALL_UPDATES_NOTE: u16 = 1133;
@@ -115,8 +115,6 @@ pub const IDC_INSTALL_FINISH: u16 = 1138;
 pub const IDC_INSTALL_CANCEL: u16 = 1139;
 
 // --- Settings ----------------------------------------------------------------------------
-/// "Your screen: W x H".
-pub const IDC_SET_SCREEN: u16 = 1030;
 /// Full screen radio button (first of the pair).
 pub const IDC_SET_FULLSCREEN: u16 = 1032;
 /// Window radio button (second of the pair).
@@ -141,20 +139,67 @@ pub const IDC_SET_SAVE: u16 = 1041;
 pub const IDC_SET_CANCEL: u16 = 1042;
 /// Use recommended settings: put the starting settings back in the controls (not saved yet).
 pub const IDC_SET_RECOMMENDED: u16 = 1043;
-/// The read-only "Game version" line (the update is chosen only at install).
+/// The read-only "Your CyberStorm game version" line (the update is chosen only at install),
+/// with "Your detected screen size: W x H" on the line below it in the same box (design leg 22).
 pub const IDC_SET_VERSION: u16 = 1044;
-/// "Check for new versions of Revival when it starts" (design leg 12).
+/// "Automatically check for new versions of Revival" (design leg 12).
 pub const IDC_SET_UPDATES: u16 = 1045;
 /// The line under it saying what the check sends.
 pub const IDC_SET_UPDATES_NOTE: u16 = 1046;
-/// "Apply a smooth filter" check box (design leg 14, D6).
+/// "Apply a smoothing filter" check box (design leg 14, D6).
 pub const IDC_SET_SMOOTH: u16 = 1047;
-/// "EXPERIMENTAL: Buy and sell Cybrid Hercs in the Herc Bay" check box (design leg 19,
-/// `cybrids_for_sale`).
+/// "Enable buying and selling of Cybrids" check box (design leg 19, `cybrids_for_sale`).
 pub const IDC_SET_CYBRIDS: u16 = 1048;
-/// "EXPERIMENTAL: Let me customize my Cybrids" check box (design leg 19, `cybrid_refit`);
+/// "Enable Cybrid customization" check box (design leg 19, `cybrid_refit`);
 /// enabled only while [`IDC_SET_CYBRIDS`] is ticked.
 pub const IDC_SET_CYBRID_REFIT: u16 = 1049;
+// Settings 1200..1223: added with the tabs (design leg 22). Every note and label has an id so a
+// page change can show and hide it.
+/// The tab control across the top: Your game, Picture, Sound, Cybrids, Manual, Updates (design leg 22).
+pub const IDC_SET_TABS: u16 = 1200;
+/// Picture: "The picture is made as large as your screen or window allows."
+pub const IDC_SET_PICTURE_NOTE: u16 = 1201;
+/// Picture: the line under Apply a smoothing filter.
+pub const IDC_SET_SMOOTH_NOTE: u16 = 1202;
+/// Picture: the line under Animate water and lights.
+pub const IDC_SET_COLOUR_FIX_NOTE: u16 = 1203;
+/// Picture: the line under Show a bigger battlefield.
+pub const IDC_SET_EXTRA_TERRAIN_NOTE: u16 = 1204;
+/// Picture: the line under Show hints in the menu bar.
+pub const IDC_SET_HINT_NOTE: u16 = 1205;
+/// Sound: the "Music:" label.
+pub const IDC_SET_MUSIC_NOTE: u16 = 1206;
+/// Sound: the "Volume:" label.
+pub const IDC_SET_VOLUME_NOTE: u16 = 1207;
+/// Sound: "0 to 100" after the volume box.
+pub const IDC_SET_VOLUME_RANGE_NOTE: u16 = 1208;
+/// Cybrids: the line at the top of the page.
+pub const IDC_SET_CYBRIDS_INTRO_NOTE: u16 = 1209;
+/// Cybrids: the line under the buying and selling box.
+pub const IDC_SET_CYBRIDS_NOTE: u16 = 1210;
+/// Cybrids: the line under the customization box.
+pub const IDC_SET_CYBRID_REFIT_NOTE: u16 = 1211;
+/// Sound: the line under Play the opening movie.
+pub const IDC_SET_PLAY_INTRO_NOTE: u16 = 1214;
+/// Your game: the line pointing at the other tabs.
+pub const IDC_SET_TABS_NOTE: u16 = 1215;
+/// Your game: the line about the Use recommended settings button.
+pub const IDC_SET_RECOMMENDED_NOTE: u16 = 1216;
+/// Your game: the line about Save.
+pub const IDC_SET_SAVE_NOTE: u16 = 1217;
+/// Manual: "Revival's offline RBXIT manual (recommended)" radio (design leg 22, `manual = "revival"`,
+/// leg 20's addendum); the default.
+pub const IDC_SET_MANUAL_REVIVAL: u16 = 1218;
+/// Manual: the line under it.
+pub const IDC_SET_MANUAL_REVIVAL_NOTE: u16 = 1219;
+/// Manual: "Online CyberStorm Museum manual" radio.
+pub const IDC_SET_MANUAL_ONLINE: u16 = 1220;
+/// Manual: the line under it.
+pub const IDC_SET_MANUAL_ONLINE_NOTE: u16 = 1221;
+/// Manual: the line above the two choices.
+pub const IDC_SET_MANUAL_NOTE: u16 = 1222;
+/// Cybrids: the NOTE under the buying and selling box's line (only kills made with 0.3.0 or later count).
+pub const IDC_SET_CYBRIDS_KILLS_NOTE: u16 = 1223;
 
 // --- Play --------------------------------------------------------------------------------
 /// "Running... 1:23", then the exit result.

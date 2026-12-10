@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- Revamped `Settings` so that it splits options across six tabs: Your game, Picture, Sound, Cybrids, Manual, and Updates. Ctrl+Tab moves between them, and every Alt letter works from any tab.
+- The game's manual now opens offline, in a new window, drawn by the Edge engine (WebView2) that Windows 10 and 11 already have. It uses mj.Jernigan's RBXIT manual and loads the help page most relevant for the screen you are currently on in the game. Help > Contents, Get Help, right-clicking a Bioderm and the Game manual button all open it.
+- A new Manual tab in Settings chooses which manual opens: Revival's offline RBXIT manual (the default) or the Online CyberStorm Museum manual in your browser. If the chosen one cannot open, Revival tries the other, then Windows' help viewer as a last resort.
+- The Cybrids tab now says that only Cybrids destroyed with Revival 0.3.0 or later count, because older saves did not record which kinds were destroyed. Still looking at backwards compatibility.
+
+### Changed
+
+- Settings now fits a 1366 x 768 laptop screen at 125% scaling, so Save is always on screen.
+- Every setting now says in plain words what it does when ON and when OFF, and the Cybrid choices are no longer marked EXPERIMENTAL.
+- Credits now thank Matt (mj.Jernigan) for the RBXIT manual, and list the Edge engine (WebView2) and libchm with their licences.
+
+### Fixed
+
+- Accessibility: In Windows high-contrast mode, the Install screen's coloured text now uses your high-contrast colours.
+
 ## [0.3.1] - 2026-12-07
 
 ### Changed

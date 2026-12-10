@@ -23,6 +23,7 @@ use windows::Win32::UI::Controls::RichEdit::{
     CFE_LINK, CFM_LINK, CHARFORMAT2W, CHARRANGE, EM_EXLIMITTEXT, EM_EXSETSEL, EM_GETTEXTRANGE, EM_SETBKGNDCOLOR,
     EM_SETCHARFORMAT, EM_SETEVENTMASK, EN_LINK, ENLINK, ENM_LINK, SCF_SELECTION, TEXTRANGEW,
 };
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_SETCURSEL, DM_SETDEFID, DialogBoxParamW,
@@ -30,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowTextLengthW, ICON_BIG, ICON_SMALL, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadImageW,
     MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
     MESSAGEBOX_STYLE,
-    MessageBoxW, PostMessageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_HIDE, SW_SHOW,
+    MessageBoxW, PostMessageW, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_HIDE, SW_SHOW,
     SendDlgItemMessageW, SendMessageW, SetDlgItemTextW, SetWindowTextW, SetTimer, SetWindowLongPtrW, ShowWindow,
     WM_APP, WM_COMMAND, WM_CTLCOLORSTATIC, WM_LBUTTONUP, WM_GETFONT, WM_INITDIALOG, WM_NOTIFY, WM_SETFONT, WM_SETICON, WM_TIMER,
     BM_SETSTYLE, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, DM_GETDEFID, GetDlgCtrlID,
@@ -85,6 +86,9 @@ pub trait Screen {
     fn link(&mut self, _h: HWND, _id: u16) {}
     /// A link inside rich edit `id` (marked with [`mark_links`]) was clicked; `url` is its text.
     fn text_link(&mut self, _h: HWND, _id: u16, _url: &str) {}
+    /// Any other `WM_NOTIFY` from control `id` with notification `code` (Settings' tab control
+    /// sends `TCN_SELCHANGE` when a tab is chosen, design leg 22).
+    fn notify(&mut self, _h: HWND, _id: u16, _code: u32) {}
 }
 
 /// Run dialog `template` modally until the screen calls [`end`]; returns the end code (or -1
@@ -156,6 +160,8 @@ unsafe extern "system" fn dialog_proc<S: Screen>(h: HWND, msg: u32, wp: WPARAM, 
                     let url = text_range(hdr.hwndFrom, link.chrg);
                     screen.text_link(h, hdr.idFrom as u16, &url);
                 }
+            } else {
+                screen.notify(h, hdr.idFrom as u16, hdr.code);
             }
             0
         }
@@ -204,6 +210,26 @@ fn set_icons(h: HWND) {
             unsafe { SendMessageW(h, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize))) };
         }
     }
+}
+
+/// Whether Windows' high-contrast mode is on. A screen that colours its own text gives the
+/// system's colours back while it is, so the player's chosen theme decides every colour (design
+/// leg 22, rule 6: system colours, tested in high contrast). Asked afresh on each paint, so
+/// turning the mode on or off with the window open takes effect at the next repaint.
+pub fn high_contrast() -> bool {
+    let mut hc = HIGHCONTRASTW { cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    // SAFETY: SPI_GETHIGHCONTRAST fills the HIGHCONTRASTW whose size is in both cbSize and
+    // uiParam; hc lives for the call, and its scheme-name pointer, owned by the system, is not
+    // read or freed.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            hc.cbSize,
+            Some(&mut hc as *mut HIGHCONTRASTW as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && hc.dwFlags.contains(HCF_HIGHCONTRASTON)
 }
 
 /// The handle of control `id` (a null handle when there is none, which every call ignores).
@@ -440,6 +466,196 @@ pub fn delete_font(f: HFONT) {
     use windows::Win32::Graphics::Gdi::DeleteObject;
     // SAFETY: f was created by CreateFontIndirectW and is no longer selected anywhere.
     let _ = unsafe { DeleteObject(HGDIOBJ(f.0)) };
+}
+
+/// Whether control `id` is enabled.
+pub fn is_enabled(h: HWND, id: u16) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+    // SAFETY: a plain state query on a child control handle (a null handle reads as false).
+    unsafe { IsWindowEnabled(item(h, id)).as_bool() }
+}
+
+/// Whether window `w` is dialog `h` itself or one of its controls (so a message box the dialog
+/// opened, which runs its own loop, is told apart from the dialog).
+pub fn is_own(h: HWND, w: HWND) -> bool {
+    // SAFETY: IsChild only compares window handles; a stale handle reads as false.
+    w == h || unsafe { IsChild(h, w).as_bool() }
+}
+
+/// The control that has the keyboard focus, as its id (0 when the focus is elsewhere).
+pub fn focused_id(h: HWND) -> u16 {
+    // SAFETY: plain focus query on the calling thread, then the control id of that window.
+    unsafe {
+        let f = GetFocus();
+        if f.0.is_null() || !IsChild(h, f).as_bool() { 0 } else { GetDlgCtrlID(f) as u16 }
+    }
+}
+
+/// Move the focus to the first control that Tab reaches after control `id` (visible, enabled
+/// and a tab stop), as the Tab key would.
+pub fn focus_after(h: HWND, id: u16) {
+    use windows::Win32::UI::WindowsAndMessaging::GetNextDlgTabItem;
+    // SAFETY: GetNextDlgTabItem walks our own dialog's controls; SetFocus on one of them.
+    unsafe {
+        if let Ok(next) = GetNextDlgTabItem(h, Some(item(h, id)), false) {
+            let _ = SetFocus(Some(next));
+        }
+    }
+}
+
+/// Whether virtual key `vk` (`VK_CONTROL`, `VK_SHIFT`) is held in the message being handled.
+pub fn key_held(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+    // SAFETY: reads this thread's key state for the message being handled.
+    unsafe { GetKeyState(i32::from(vk.0)) < 0 }
+}
+
+/// Paint dialog `h`'s background, and the background of its text and tick-box controls, with
+/// the visual style's tab-page texture (`EnableThemeDialogTexture`, `ETDT_ENABLETAB`), so
+/// controls laid on a tab control's page match the page instead of showing the plain dialog
+/// colour in a band behind each one (white page, grey bands on Windows 10 and 11 and Wine's
+/// light theme, found in the design leg 22 review). Without a visual style it changes nothing.
+pub fn use_tab_page_texture(h: HWND) {
+    use windows::Win32::UI::Controls::{ETDT_ENABLE, ETDT_USETABTEXTURE, EnableThemeDialogTexture};
+    // SAFETY: a flag set on our own live dialog; a failure (no visual style) is harmless.
+    let _ = unsafe { EnableThemeDialogTexture(h, ETDT_ENABLE | ETDT_USETABTEXTURE) };
+}
+
+/// Add a tab labelled `text` at the end of tab control `id`.
+pub fn tab_add(h: HWND, id: u16, text: &str) {
+    use windows::Win32::UI::Controls::{TCIF_TEXT, TCITEMW, TCM_GETITEMCOUNT, TCM_INSERTITEMW};
+    let mut w = wide(text);
+    let it = TCITEMW { mask: TCIF_TEXT, pszText: windows::core::PWSTR(w.as_mut_ptr()), ..Default::default() };
+    // SAFETY: TCM_GETITEMCOUNT takes no parameters; TCM_INSERTITEMW copies the item (and its
+    // NUL-terminated text, which w keeps alive) during the call.
+    unsafe {
+        let n = SendDlgItemMessageW(h, i32::from(id), TCM_GETITEMCOUNT, WPARAM(0), LPARAM(0)).0.max(0) as usize;
+        SendDlgItemMessageW(h, i32::from(id), TCM_INSERTITEMW, WPARAM(n), LPARAM(&it as *const TCITEMW as isize));
+    }
+}
+
+/// The chosen tab of tab control `id` (0 when none is).
+pub fn tab_selected(h: HWND, id: u16) -> usize {
+    use windows::Win32::UI::Controls::TCM_GETCURSEL;
+    // SAFETY: TCM_GETCURSEL takes no parameters and returns an index or -1.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }.0.max(0) as usize
+}
+
+/// Choose tab `i` of tab control `id`. Like the control itself, this sends no `TCN_SELCHANGE`:
+/// the caller shows the page.
+pub fn tab_select(h: HWND, id: u16, i: usize) {
+    use windows::Win32::UI::Controls::TCM_SETCURSEL;
+    // SAFETY: TCM_SETCURSEL takes the index in wParam.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), TCM_SETCURSEL, WPARAM(i), LPARAM(0)) };
+}
+
+/// What [`set_msg_filter`] calls with each message of a modal loop on this thread; true eats
+/// the message.
+type MsgFilter = Box<dyn FnMut(&windows::Win32::UI::WindowsAndMessaging::MSG) -> bool>;
+
+thread_local! {
+    /// The message-filter hook set on this thread, and what it calls.
+    static MSG_FILTER: RefCell<Option<(windows::Win32::UI::WindowsAndMessaging::HHOOK, MsgFilter)>> = const { RefCell::new(None) };
+}
+
+/// Hook the dialog boxes' own message loop on this thread (`WH_MSGFILTER`, code
+/// `MSGF_DIALOGBOX`): `f` sees every message before the dialog manager does, and returning
+/// true eats it. A modal dialog's loop handles Tab itself, so this is the documented way in for
+/// keys such as Ctrl+Tab (design leg 22). One hook at a time: a new one replaces the old. False
+/// when Windows refused the hook. Remove it with [`clear_msg_filter`] when the window ends.
+pub fn set_msg_filter(f: impl FnMut(&windows::Win32::UI::WindowsAndMessaging::MSG) -> bool + 'static) -> bool {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_MSGFILTER};
+    clear_msg_filter();
+    // SAFETY: a thread hook (no module handle) on the calling thread, whose procedure lives in
+    // this executable for the life of the program.
+    let hook = unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(msg_filter_proc), None, GetCurrentThreadId()) };
+    let Ok(hook) = hook else { return false };
+    MSG_FILTER.with(|m| *m.borrow_mut() = Some((hook, Box::new(f))));
+    true
+}
+
+/// Remove the hook [`set_msg_filter`] set on this thread, if any.
+pub fn clear_msg_filter() {
+    use windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx;
+    if let Some((hook, _)) = MSG_FILTER.with(|m| m.borrow_mut().take()) {
+        // SAFETY: the handle came from SetWindowsHookExW on this thread and is removed once.
+        let _ = unsafe { UnhookWindowsHookEx(hook) };
+    }
+}
+
+/// The `WH_MSGFILTER` procedure: hands dialog-loop messages to the filter, then to the next hook.
+unsafe extern "system" fn msg_filter_proc(code: i32, wp: WPARAM, lp: LPARAM) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, MSG, MSGF_DIALOGBOX};
+    if code == MSGF_DIALOGBOX as i32 && lp.0 != 0 {
+        // SAFETY: for WH_MSGFILTER, lParam points at the MSG being processed, alive for this call.
+        let msg = unsafe { &*(lp.0 as *const MSG) };
+        // A filter that opens a dialog would re-enter here; the busy filter is then skipped.
+        let eaten = MSG_FILTER.with(|m| m.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(|(_, f)| f(msg)))).unwrap_or(false);
+        if eaten {
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+    }
+    // SAFETY: passing the same hook arguments on, as every hook procedure must.
+    unsafe { CallNextHookEx(None, code, wp, lp) }
+}
+
+/// Control `id`'s rectangle in dialog `h`'s client pixels: (left, top, width, height).
+fn client_rect(h: HWND, id: u16) -> (i32, i32, i32, i32) {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::Graphics::Gdi::MapWindowPoints;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    let mut r = RECT::default();
+    // SAFETY: r is a RECT for the call to fill; the control is one of our dialog's.
+    let _ = unsafe { GetWindowRect(item(h, id), &mut r) };
+    let mut p = [POINT { x: r.left, y: r.top }, POINT { x: r.right, y: r.bottom }];
+    // SAFETY: two points mapped from the screen into our own dialog's client area.
+    unsafe { MapWindowPoints(None, Some(h), &mut p) };
+    (p[0].x, p[0].y, p[1].x - p[0].x, p[1].y - p[0].y)
+}
+
+/// The height in pixels static control `id`'s text takes, wrapped at the control's width in the
+/// control's own font, as Windows draws it.
+fn text_height(h: HWND, id: u16) -> i32 {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{DT_CALCRECT, DT_EDITCONTROL, DT_NOPREFIX, DT_WORDBREAK, DrawTextW, GetDC, ReleaseDC, SelectObject};
+    let (_, _, w, _) = client_rect(h, id);
+    let ctl = item(h, id);
+    let mut text: Vec<u16> = text(h, id).encode_utf16().collect();
+    let mut r = RECT { left: 0, top: 0, right: w, bottom: 0 };
+    // SAFETY: a device context of our own control, with the control's own font selected while the
+    // text is measured (DT_CALCRECT draws nothing), then the old font put back and the DC released.
+    unsafe {
+        let dc = GetDC(Some(ctl));
+        let font = HGDIOBJ(SendMessageW(ctl, WM_GETFONT, None, None).0 as *mut c_void);
+        let old = SelectObject(dc, font);
+        DrawTextW(dc, &mut text, &mut r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
+        SelectObject(dc, old);
+        ReleaseDC(Some(ctl), dc);
+    }
+    r.bottom - r.top
+}
+
+/// Lay static controls `ids` out top to bottom from the first one's place: each made exactly as
+/// tall as its text as Windows wraps it, with `gap` dialog units between one's last line and the
+/// next one's first. So the gaps stay even whatever the font does: the same note takes one line on
+/// Windows and two under Wine, and a long edition name wraps the version line (design leg 22, the
+/// Your game tab; 2026-12-10, after a one-line note left a double gap on Windows 11).
+pub fn stack_to_text(h: HWND, ids: &[u16], gap: i32) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{MapDialogRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
+    let mut g = RECT { left: 0, top: 0, right: 0, bottom: gap };
+    // SAFETY: converting dialog units to this dialog's pixels in a RECT we own.
+    let _ = unsafe { MapDialogRect(h, &mut g) };
+    let Some(&first) = ids.first() else { return };
+    let (_, mut top, _, _) = client_rect(h, first);
+    for &id in ids {
+        let (x, _, w, _) = client_rect(h, id);
+        let need = text_height(h, id).max(1);
+        // SAFETY: moving and sizing one of our own dialog's controls, keeping its z-order.
+        let _ = unsafe { SetWindowPos(item(h, id), None, x, top, w, need, SWP_NOZORDER | SWP_NOACTIVATE) };
+        top += need + g.bottom;
+    }
 }
 
 /// Tick or clear check box / radio button `id`.

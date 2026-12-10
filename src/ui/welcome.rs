@@ -20,9 +20,9 @@ use crate::update_check::{self, Source, Version};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 
 /// The line under the "Check for new versions" box, on Install's last page and in Settings
-/// (design leg 12, section 11; the maintainer's words, 2026-11-21).
+/// (design leg 12, section 11; the owner's words of 2026-12-09, design leg 22).
 pub(crate) const NOTE_UPDATES: &str =
-    "This checks the GitHub project page for a newer version. Offers to get latest if you are behind. No personal data collected.";
+    "ON: Revival checks its GitHub page for a newer version and offers to install it. No personal data is collected. OFF: No check.";
 
 /// What Welcome's top line says.
 #[derive(Clone, Debug, PartialEq, Eq)]

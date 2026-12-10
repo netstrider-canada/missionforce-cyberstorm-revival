@@ -13,9 +13,11 @@
 #   Refuses to run over an existing Revival install in the prefix (move it aside first).
 # Steps:
 #   1. Snapshot every file on the prefix's C: (except C:\windows and the Temp folder) and HKCU.
-#   2. Start Revival; install from D: into C:\Games\CyberStorm (C:\Games does not exist yet, so
-#      Revival must create and record it), No on the update page (no download), and Finish with
-#      the desktop-shortcut box left ticked.
+#   2. Start Revival; with the current build, first press Game manual (Alt+G), which before any
+#      install writes the bundled help copy into AppData\Local\CyberStormRevival\manual (design
+#      leg 22), so step 6 proves Remove takes it away; then install from D: into
+#      C:\Games\CyberStorm (C:\Games does not exist yet, so Revival must create and record it), No
+#      on the update page (no download), and Finish with the desktop-shortcut box left ticked.
 #   3. Make a problem report (a zip on the Desktop), the one way a player reaches it: the game
 #      stops with an error code, so a stand-in CSTORM.exe that exits with 3 is played, Report a
 #      problem pressed on the screen that follows, and the real CSTORM.exe put back.
@@ -80,6 +82,12 @@ if [ -n "${INSTALL_EXE:-}" ]; then
   LAUNCHER="$INSTALL_EXE" bash "$CRATE/tools/wine-lane.sh" start </dev/null >/dev/null 2>&1
 else
   bash "$CRATE/tools/wine-lane.sh" start </dev/null >/dev/null 2>&1
+  keys "$WELCOME" alt+g
+  wait_for 20 test -s "$U/AppData/Local/CyberStormRevival/manual/METALSTO.chm" && ok "Game manual before any install wrote the bundled help copy" || bad "no bundled help copy in AppData\\Local\\CyberStormRevival\\manual"
+  pause 3
+  # Close the help window it opened (this prefix's only: tools/prefix-pids.sh).
+  for p in $(bash "$CRATE/tools/prefix-pids.sh" 'hh\.exe .*ms-its:' || true); do kill "$p" 2>/dev/null || true; done
+  pause 1
 fi
 keys "$WELCOME" alt+i
 keys "Install CyberStorm" Return        # the CD, the only source: Next
@@ -91,6 +99,17 @@ wait_for 180 test -f "$C/Games/CyberStorm/launcher.toml" && ok "installed" || ba
 pause 3; keys "Install CyberStorm" Return   # Finish, with the shortcut box ticked
 wait_for 20 test -f "$U/Desktop/MissionForce CyberStorm Revival.lnk" && ok "desktop shortcut made" || bad "no desktop shortcut"
 grep -q -i 'Games' "$U/AppData/Local/CyberStormRevival/created.toml" && ok "C:\\Games recorded as made by Revival" || bad "C:\\Games not recorded"
+# The offline help (design leg 20): the four files install step 11 writes and the disc's viewer
+# kept as MVIEWER2.EXE.orig, so step 6 proves Remove takes all five away. Checked only when this
+# build carries the help (the launcher holds the opener's version text).
+HELP_NAMES="METALSTO.chm MVIEWER2.EXE RBXIT-HELP-LICENSE.txt RBXIT-HELP-README.txt MVIEWER2.EXE.orig"
+if python3 -I -c 'import sys; sys.exit("CyberStorm Revival help opener".encode("utf-16-le") not in open(sys.argv[1],"rb").read())' "${INSTALL_EXE:-${LAUNCHER:-$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe}}"; then
+  HELP_BUILD=1; miss=""
+  for f in $HELP_NAMES; do [ -s "$C/Games/CyberStorm/game/MANUAL/$f" ] || miss+=" $f"; done
+  [ -z "$miss" ] && ok "the five help files are in game\\MANUAL" || bad "help files missing from game\\MANUAL:$miss"
+else
+  HELP_BUILD=0; echo "   note this build carries no offline help; the MANUAL help files are not checked"
+fi
 
 echo "== 3. problem report, after a game that stopped with an error"
 g="$C/Games/CyberStorm/game/CSTORM.exe"
@@ -143,6 +162,10 @@ else
   bad "files differ from what was expected"
   echo "        added:";   echo "$added" | sed 's/^/          /'
   echo "        removed:"; echo "$gone"  | sed 's/^/          /'
+fi
+if [ "$HELP_BUILD" = 1 ]; then
+  left=""; for f in $HELP_NAMES; do [ -e "$C/Games/CyberStorm/game/MANUAL/$f" ] && left+=" $f"; done
+  [ -z "$left" ] && ok "Remove took the five help files away" || bad "help files left after Remove:$left"
 fi
 [ "$(cat "$C/Games/CyberStorm/game/my-notes.txt" 2>/dev/null)" = "my own notes" ] && ok "the player's file is untouched" || bad "the player's file changed"
 if diff -q "$work/before.keys" "$work/after.keys" >/dev/null; then ok "registry: as it was"

@@ -30,6 +30,7 @@ pub mod cstorm_set;
 pub mod editions;
 pub mod error;
 pub mod fetch;
+pub mod helpmap;
 pub mod install_flow;
 pub mod music;
 pub mod patch;

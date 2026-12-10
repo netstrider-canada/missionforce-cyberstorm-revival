@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::UI::Controls::{
-    ICC_LINK_CLASS, ICC_PROGRESS_CLASS, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+    ICC_LINK_CLASS, ICC_PROGRESS_CLASS, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
 };
 use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, WM_APP};
@@ -352,10 +352,44 @@ fn main_loop() {
                 }
             }
             welcome::Action::Manual => {
-                // The game's own help is 16-bit WinHelp, which Windows 10 and 11 cannot open
-                // (design leg 13): the browser shows the CyberStorm Museum's web copy instead.
-                if let Err(e) = crate::report::open_in_browser(crate::credits::MANUAL_URL) {
-                    win::error_box(None, &format!("The manual could not be opened: {e}\n\n{}", crate::credits::MANUAL_URL));
+                // The manual the player chose in Settings (design leg 22; Revival's window before
+                // any install). Online: the CyberStorm Museum's web copy in the browser, and only
+                // if no browser starts, the opener's offline routes. Otherwise the help opener,
+                // which the game's Help menu runs too, is started at the contents page: the
+                // installed game's, or before any install the bundled copy in Revival's data
+                // folder (leg 20's addendum of 2026-12-09, as the maintainer revised it). The opener tries
+                // Revival's window, the help viewer and the web copy in turn. When the opener
+                // cannot be started, the web copy opens here.
+                let choice = app.settings.as_ref().map_or(crate::settings::Manual::default(), |s| s.manual);
+                let online_first = choice == crate::settings::Manual::Online;
+                if online_first && crate::report::open_in_browser(crate::credits::MANUAL_URL).is_ok() {
+                    app.info("ui", "Game manual: the online manual, as chosen in Settings");
+                    continue;
+                }
+                let opener = match crate::install::installed_dir() {
+                    Some(d) => Ok(d.join(crate::install::GAME).join("MANUAL")),
+                    None => bundled_manual(),
+                }
+                .and_then(|dir| {
+                    let exe = dir.join(crate::helpmap::OPENER_NAME);
+                    std::process::Command::new(&exe)
+                        .current_dir(&dir)
+                        .spawn()
+                        .map(|_| exe.clone())
+                        .map_err(|e| format!("{} could not be started ({e})", exe.display()))
+                });
+                match opener {
+                    Ok(exe) => app.info("ui", &format!("Game manual: the manual opener started at Contents ({})", exe.display())),
+                    Err(why) if online_first => {
+                        app.info("ui", &format!("Game manual: no browser started and {why}"));
+                        win::error_box(None, &format!("The manual could not be opened.\n\n{}", crate::credits::MANUAL_URL));
+                    }
+                    Err(why) => {
+                        app.info("ui", &format!("Game manual: the web copy, because {why}"));
+                        if let Err(e) = crate::report::open_in_browser(crate::credits::MANUAL_URL) {
+                            win::error_box(None, &format!("The manual could not be opened: {e}\n\n{}", crate::credits::MANUAL_URL));
+                        }
+                    }
                 }
             }
             welcome::Action::Remove => {
@@ -373,6 +407,20 @@ fn main_loop() {
         }
     }
     app.info("ui", "Revival closed");
+}
+
+/// The bundled manual copy for the Game manual button before any install (design leg 22, leg
+/// 20's addendum): `%LOCALAPPDATA%\CyberStormRevival\manual\`, every help file embedded in this
+/// build (the opener and the WebView2 loader included), refreshed when a file there is missing or
+/// differs, and the help file's pages unpacked into `pages\` the same way. Errors when the build
+/// carries no offline help, `LOCALAPPDATA` is not set, or a file cannot be written.
+fn bundled_manual() -> std::result::Result<std::path::PathBuf, String> {
+    let files = crate::install::bundled_help().ok_or_else(|| "this build has no offline help".to_string())?;
+    let data = std::env::var_os("LOCALAPPDATA").ok_or_else(|| "LOCALAPPDATA is not set".to_string())?;
+    let dir = std::path::PathBuf::from(data).join("CyberStormRevival").join(crate::helpmap::BUNDLED_DIR);
+    crate::helpmap::refresh_copy(&dir, &files)?;
+    crate::helpmap::unpack_pages(&dir.join(crate::helpmap::CHM_NAME), &dir.join(crate::helpmap::PAGES_DIR))?;
+    Ok(dir)
 }
 
 /// A copy started by an update: delete the old program left beside this one (design leg 12, D6).
@@ -462,7 +510,7 @@ pub(crate) fn plain_music_failure(why: &str) -> String {
     }
 }
 
-/// Record the player's answer to "Check for new versions of Revival when it starts" (design leg
+/// Record the player's answer to "Automatically check for new versions of Revival" (design leg
 /// 12, D10); a failure is a log line and a box, and the check simply stays as it was.
 pub(crate) fn save_update_choice(app: &App, on: bool) {
     let mut c = Choice::load();
@@ -507,11 +555,12 @@ fn make_shortcut(app: &App) {
     }
 }
 
-/// Register the common-control classes the templates use (progress bar, SysLink).
+/// Register the common-control classes the templates use (progress bar, SysLink, and the tab
+/// control of Settings, design leg 22).
 fn init_common_controls() {
     let icc = INITCOMMONCONTROLSEX {
         dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-        dwICC: ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS | ICC_LINK_CLASS,
+        dwICC: ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS | ICC_LINK_CLASS | ICC_TAB_CLASSES,
     };
     // SAFETY: icc is a fully initialised struct with its size set, read during the call only.
     let _ = unsafe { InitCommonControlsEx(&icc) };

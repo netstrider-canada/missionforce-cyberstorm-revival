@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # review-shots.sh - screenshots for a UI review of the screens design leg 12 touched: Install's
 # last page (with the version-check box), Welcome with a newer version on offer (the notice line
-# and every row), and Settings, at one display scale. Run it at 96 and at 144 (150 %) and look at
+# and every row), and Settings with its six tabs (design leg 22), at one display scale. Run it at 96 and at 144 (150 %) and look at
 # every shot at full size before asking anyone to approve a screen. 120 (125 %) works the same
 # way and is the scale the 728 px check matters most at (a 1366 x 768 laptop).
 #
@@ -13,13 +13,27 @@
 #   D14) from a scratch folder holding this build (9.9.9 so the offer is always newer than the
 #   build under review, whatever its own version), and leaves the prefix clean and back at 96 dpi.
 #   Shots: <out>/done-page.png, welcome-offer.png, settings.png, each trimmed to the window.
-#   Settings' Cybrid choices (design leg 19), each state set by its Alt letter and shot, for a
-#   person to read the boxes at full size:
-#   settings-cybrid-off.png (both unticked, the second greyed), settings-cybrid-shop.png (Alt+C:
-#   first ticked), settings-cybrid-both.png (Alt+L: both), settings-cybrid-recommended.png (Alt+R:
-#   both cleared again), settings-cybrid-shop-off.png (Alt+C, Alt+L, Alt+C: unticking the first
-#   clears and greys the second), and the keyboard walk settings-tab-NN.png (focus after each Tab
-#   from the Cybrid box to Cancel and round to the top). Esc closes Settings without saving.
+#   Settings in six tabs (design leg 22), each shot for a person to read at full size:
+#   - each tab: settings-your-game.png (as it opens, the focus on the tabs), settings-picture.png,
+#     settings-sound.png, settings-manual.png (the built-in manual chosen),
+#     settings-cybrids.png (both Cybrid boxes unticked, the second greyed), settings-updates.png;
+#   - the Tab walk on each page, settings-walk-<page>-NN.png: the focus after each Tab from the
+#     tabs round to the tabs again;
+#   - Ctrl+Tab round the six pages and back to Your game, settings-ctrltab-N-<page>.png, then
+#     Ctrl+Shift+Tab back to Updates, settings-ctrlshifttab-updates.png, then Alt+N choosing the
+#     online manual, settings-manual-online.png;
+#   - an Alt letter from another page: Alt+O on Picture lands on Sound with the opening movie box
+#     changed, settings-alt-o-sound.png;
+#   - the Cybrid choices (design leg 19), each set by its Alt letter from another page:
+#     settings-cybrid-shop.png (Alt+E: first ticked), settings-cybrid-both.png (Alt+C: both),
+#     settings-cybrid-recommended.png (Alt+R: both cleared again, and the built-in manual chosen
+#     again),
+#     settings-cybrid-shop-off.png (Alt+E, Alt+C, Alt+E: unticking the first clears and greys
+#     the second);
+#   - a bad volume: 500 typed on Sound, then Alt+S from Cybrids shows the warning
+#     (settings-bad-volume-box.png) over the Sound page, and after Enter the focus is in the
+#     volume box on Sound (settings-bad-volume-sound.png).
+#   Esc then closes Settings without saving.
 #   The window's size is printed (a dialog taller than 728 px, a 768 px screen less its taskbar,
 #   is flagged TOO TALL). LAUNCHER picks another build.
 # Exit: 0 always once it ran; look at the shots (a missing one means its window never opened).
@@ -61,14 +75,33 @@ keys "$WELCOME" alt+s; wait_for 20 has "$SETTINGS"; shot settings
 # The Settings window's outer size, against a 768 px screen less a 40 px taskbar.
 eval "$(xdotool search --name "^$SETTINGS\$" | tail -1 | xargs xdotool getwindowgeometry --shell)"
 [ "$HEIGHT" -le 728 ] && echo "settings window ${WIDTH} x ${HEIGHT} px: fits a 768 px screen" || echo "settings window ${WIDTH} x ${HEIGHT} px: TOO TALL for a 768 px screen"
-cp "$out/settings.png" "$out/settings-cybrid-off.png"
-keys "$SETTINGS" alt+c; shot settings-cybrid-shop
-keys "$SETTINGS" alt+l; shot settings-cybrid-both
+cp "$out/settings.png" "$out/settings-your-game.png"
+# walk <page> <presses>: shoot the focus after each Tab, starting and ending on the tabs.
+walk() { for i in $(seq -w 1 "$2"); do keys "$SETTINGS" Tab; shot "settings-walk-$1-$i"; done; }
+# Each page in turn by Ctrl+Tab (the focus stays on the tabs), with its Tab walk: Your game has no
+# stop of its own (only the 3 buttons), Picture 8, Sound 6, Cybrids 4 (its last two boxes are
+# greyed), Manual 4 (its two choices are one stop), Updates 4; then Ctrl+Tab wraps round to Your game.
+walk your-game 4
+keys "$SETTINGS" ctrl+Tab; shot settings-ctrltab-1-picture; cp "$out/settings-ctrltab-1-picture.png" "$out/settings-picture.png"; walk picture 9
+keys "$SETTINGS" ctrl+Tab; shot settings-ctrltab-2-sound; cp "$out/settings-ctrltab-2-sound.png" "$out/settings-sound.png"; walk sound 7
+keys "$SETTINGS" ctrl+Tab; shot settings-ctrltab-3-cybrids; cp "$out/settings-ctrltab-3-cybrids.png" "$out/settings-cybrids.png"; walk cybrids 5
+keys "$SETTINGS" ctrl+Tab; shot settings-ctrltab-4-manual; cp "$out/settings-ctrltab-4-manual.png" "$out/settings-manual.png"; walk manual 5
+keys "$SETTINGS" ctrl+Tab; shot settings-ctrltab-5-updates; cp "$out/settings-ctrltab-5-updates.png" "$out/settings-updates.png"; walk updates 5
+keys "$SETTINGS" ctrl+Tab; shot settings-ctrltab-6-your-game
+keys "$SETTINGS" ctrl+shift+Tab; shot settings-ctrlshifttab-updates
+# The manual choice: Alt+N picks the online manual (from Updates, so the page switches first).
+keys "$SETTINGS" alt+n; shot settings-manual-online
+keys "$SETTINGS" ctrl+Tab ctrl+Tab ctrl+Tab   # Manual > Updates > Your game > Picture
+# An Alt letter for a box on another page switches to that page, then acts (from Picture).
+keys "$SETTINGS" alt+o; shot settings-alt-o-sound
+keys "$SETTINGS" alt+e; shot settings-cybrid-shop
+keys "$SETTINGS" alt+c; shot settings-cybrid-both
 keys "$SETTINGS" alt+r; shot settings-cybrid-recommended
-keys "$SETTINGS" alt+c alt+l alt+c; shot settings-cybrid-shop-off
-# Keyboard walk: Alt+C puts the focus on the first Cybrid box; each Tab then moves it on.
-keys "$SETTINGS" alt+c
-for i in 1 2 3 4 5; do keys "$SETTINGS" Tab; shot "settings-tab-0$i"; done
+keys "$SETTINGS" alt+e alt+c alt+e; shot settings-cybrid-shop-off
+# A bad volume: Save shows the warning on the Sound page, then the focus is in the volume box.
+keys "$SETTINGS" alt+v ctrl+a; xdotool type --delay 50 500; pause 0.5
+keys "$SETTINGS" ctrl+Tab alt+s; shot settings-bad-volume-box
+xdotool key Return; pause 1; shot settings-bad-volume-sound
 keys "$SETTINGS" Escape
 wineserver -k 2>/dev/null; pause 1
 rm -rf "$C/Games" "$DATA"
