@@ -81,7 +81,7 @@ Revival collects nothing about you and sends nothing about you anywhere. It has 
 - Every setting says in plain words what it does when ON and when OFF.
 - In the game, the picture is made as large as your screen allows.
 
-Not tested yet: Narrator and other screen readers, and high-contrast mode on a real Windows PC. The game's own 1996 screens are unchanged.
+Not tested yet: Narrator and other screen readers. High-contrast mode was tested on Windows 11 for 0.4.0. The game's original 1996 screens are unchanged.
 
 ## How it works
 
