@@ -1,16 +1,16 @@
 /*
- * csfit.c - CSFIT.DLL, Revival's fit-zoom helper for MissionForce: CyberStorm (design leg 14,
- * D3: docs/investigation/leg14-fit-zoom.md). Installed beside the game by the launcher; the
+ * csfit.c - CSFIT.DLL, Revival's fit-zoom helper for MissionForce: CyberStorm.
+ * Installed beside the game by the launcher; the
  * game's own executable, as rebuilt by the launcher, imports the six functions below through
  * the added `.lnci` import section and calls them from its code caves (src/cave.rs).
  *
  * The DLL decides the battle buffer's size and where the picture is drawn, scales the dirty
  * part of the game's 8-bit buffer into a 32-bit picture of its own (sharp or smoothed, the
  * arithmetic in csfit_core.c, which also continues the battle's bottom bar past the game's last
- * column on a wide buffer and ends a tall battle's left column at the buffer's bottom: design leg
- * 18) and copies it to the window, places the right-click
+ * column on a wide buffer and ends a tall battle's left column at the buffer's bottom, a change
+ * of 2026-12-02) and copies it to the window, places the right-click
  * menu and moves the movie frame. It reads and writes the game's variables only through the addresses
- * in the table the launcher writes at offset 0x100 of the executable's `.lnch` section (D4);
+ * in the table the launcher writes at offset 0x100 of the executable's `.lnch` section;
  * with no table every export passes straight through to what the game did before.
  *
  * It imports only KERNEL32, USER32 and GDI32 and links no C runtime. Every export is
@@ -23,12 +23,12 @@
 
 #include "csfit_core.h"
 
-/* The table's magic and the flags bit for the smoothed look (D4). */
+/* The table's magic and the flags bit for the smoothed look. */
 #define TABLE_MAGIC 0x31465343u /* 'C' 'S' 'F' '1' */
 #define TABLE_OFFSET 0x100
 #define FLAG_SMOOTH 1u
 
-/* The table at .lnch + 0x100 (D4): from client_w on, each field is the absolute address of
+/* The table at .lnch + 0x100: from client_w on, each field is the absolute address of
  * that game variable (or, for blit_ptr and imp_mci_send_string, of the function pointer). */
 typedef struct fit_table {
     DWORD magic, flags;
@@ -43,7 +43,7 @@ typedef BOOL(WINAPI *blit_fn)(HDC, int, int, int, int, HDC, int, int);
 /* mciSendStringA through the game's own import slot. */
 typedef DWORD(WINAPI *mci_fn)(LPCSTR, LPSTR, UINT, HWND);
 
-/* The DLL's own state (D3). */
+/* The DLL's own state. */
 static const fit_table *g_table;   /* null until found, or when there is none */
 static int g_looked;               /* the table has been looked for */
 static HWND g_hwnd;                /* the game window, from the first fit_blit */
@@ -143,7 +143,7 @@ void WINAPI fit_place(void)
 }
 
 /*
- * In window mode, once: open the game's window at a useful size (D3, "The window, once"). The
+ * In window mode, once: open the game's window at a useful size. The
  * client becomes 4U x 3U, U = min(workW * 3 / 16, workH / 4), centred in the work area, when
  * that is larger than the current client in both directions. In full-screen mode (no sizing
  * frame) the window is never moved.
@@ -226,7 +226,7 @@ static int ensure_dib(HDC dst, int32_t dw, int32_t dh)
 }
 
 /* Draw the whole buffer to the draw rectangle with Windows' own stretch: the fallback when the
- * source is not an 8-bit DIB section (D3, D9 "The source bitmap"). */
+ * source is not an 8-bit DIB section. */
 static BOOL stretch_whole(const fit_table *t, HDC dst, HDC src)
 {
     SetStretchBltMode(dst, COLORONCOLOR);
@@ -255,10 +255,10 @@ static void render_and_copy(const fit_table *t, HDC dst, const uint8_t *row0, in
  * the same arguments; scaled, the dirty rectangle (sx, sy, w, h) of the buffer rendered with
  * the chosen look into the picture and copied to the window at the draw origin. When that
  * rectangle touches the bar's hatch band on a buffer wider than the bar, the bar rows it covers
- * are rendered again out to the buffer's right edge (design leg 18, D4), so the bar's
+ * are rendered again out to the buffer's right edge, so the bar's
  * continuation redraws whenever its source does. When it touches the left column from the
  * column's end piece down on a buffer taller than the column, that whole region is rendered
- * again too (design leg 18, D7), so the moved end piece and the plain rows follow it.
+ * again too, so the moved end piece and the plain rows follow it.
  */
 BOOL WINAPI fit_blit(HDC dst, int dx, int dy, int w, int h, HDC src, int sx, int sy)
 {
@@ -302,7 +302,7 @@ BOOL WINAPI fit_blit(HDC dst, int dx, int dy, int w, int h, HDC src, int sx, int
     render_and_copy(t, dst, row0, stride, bw, bh, dw, dh, sx, sy, w, h);
     if (core_bar_dirty(bw, bh, sx, sy, w, h, &ex, &ey, &ew, &eh))
         render_and_copy(t, dst, row0, stride, bw, bh, dw, dh, ex, ey, ew, eh);
-    /* A tall battle's left column end (leg 18 D7): the moved end piece and the plain rows follow
+    /* A tall battle's left column end: the moved end piece and the plain rows follow
      * any change from the piece's first row down. */
     if (core_col_dirty(bw, bh, sx, sy, w, h, &ex, &ey, &ew, &eh))
         render_and_copy(t, dst, row0, stride, bw, bh, dw, dh, ex, ey, ew, eh);

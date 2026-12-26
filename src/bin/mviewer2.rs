@@ -1,5 +1,5 @@
-//! `MVIEWER2.EXE`, Revival's help opener (design leg 20, `docs/investigation/leg20-design.md`,
-//! "The stand-in viewer", and its addendum of 2026-12-09, "Revival's own manual window"). Install
+//! `MVIEWER2.EXE`, Revival's help opener (the stand-in viewer, and
+//! Revival's own manual window). Install
 //! step 11 puts it in the game's `MANUAL` folder under the name of the disc's 16-bit viewer, which
 //! Windows 10 and 11 cannot run, so the game's own help calls (Help > Contents and Get Help, a
 //! Bioderm's right-click, Strategy Tips, Walkthrough) find it. The launcher's Game manual button
@@ -8,7 +8,8 @@
 //! What it does:
 //! 1. reads the topic from the game's command line `MVIEWER2 -i <topic> <file>.MVB`
 //!    ([`helpmap::topic_from_command_line`]; no `-i` or no arguments: `Contents`) and maps it to a
-//!    page ([`helpmap::page_for`]);
+//!    page ([`helpmap::page_for`]) through the topic names install step 11 read from the player's
+//!    game and wrote beside it ([`helpmap::TOPICS_NAME`]; missing: the contents page);
 //! 2. reads the manual setting from `launcher.toml`, two folders above its own
 //!    ([`settings::manual_for_opener`]; missing or unreadable: Revival's window, the default);
 //! 3. tries the routes for that choice in turn ([`helpmap::routes`]: Revival's window, then the
@@ -27,12 +28,12 @@
 //!      the opener cannot see).
 //!
 //! No message box: the game is full-screen. It never reads the registry and never touches the
-//! network itself (WebView2 is given only local pages). It writes a file only when the
-//! environment variable `CSR_HELP_TRACE` names one (tests only): one line per route tried,
+//! network itself (WebView2 is given only local pages). It always keeps a small log of its manual
+//! window's steps in `%LOCALAPPDATA%\CyberStormRevival\logs\` (started afresh past 256 KB), and, when
+//! `CSR_HELP_TRACE` names a file (tests only), a trace with one line per route tried:
 //! `topic=<t> page=<p> window=<address>` (or `window reused`), `topic=<t> window failed: <reason>`,
 //! `topic=<t> page=<p> hh=<hh.exe> arg=<argument>`, `topic=<t> web fallback: <reason>; <what
-//! opened>`, `topic=<t> online: <address>`, `topic=<t> online failed: <reason>`, or
-//! `topic=<t> nothing opened: <reason>`.
+//! opened>`, `topic=<t> online: <address>`, `topic=<t> online failed: <reason>`, or `topic=<t> nothing opened: <reason>`.
 
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
@@ -47,8 +48,9 @@ fn main() {
     // the process's life.
     let cmd = unsafe { GetCommandLineW().to_string() }.unwrap_or_default();
     let topic = helpmap::topic_from_command_line(&cmd);
-    let page = helpmap::page_for(&topic);
     let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+    let links = dir.as_deref().map(helpmap::load_topics).unwrap_or_default();
+    let page = helpmap::page_for(&topic, &links);
     let choice = dir.as_deref().map_or(Manual::default(), manual_for_opener);
     let window_files = dir.as_deref().is_some_and(|d| {
         d.join(helpmap::LOADER_NAME).is_file() && d.join(helpmap::PAGES_DIR).join(helpmap::PAGES_MANIFEST).is_file()
@@ -73,7 +75,7 @@ fn main() {
             }
             Route::HelpViewer => {
                 let d = dir.as_deref().expect("a help viewer route needs the opener's folder");
-                match helpmap::open_page(d, &topic) {
+                match helpmap::open_page(d, page) {
                     Ok(o) => {
                         trace(&format!("topic={topic} page={} hh={} arg={}", o.page, o.hh, o.url));
                         return;
@@ -91,7 +93,7 @@ fn main() {
                     return;
                 }
                 // The online manual was chosen but no browser starts: the offline routes follow
-                // (the maintainer's revision of 2026-12-09).
+                // as well, so the player still gets a manual.
                 Err(e) if choice == Manual::Online => {
                     trace(&format!("topic={topic} online failed: the browser could not be opened ({e})"));
                     why = format!("the browser could not be opened ({e})");
@@ -140,7 +142,7 @@ fn trace(line: &str) {
     }
 }
 
-/// Revival's own manual window (design leg 20, addendum of 2026-12-09): a plain top-level window
+/// Revival's own manual window: a plain top-level window
 /// holding a WebView2 control that shows the unpacked help pages.
 #[cfg(windows)]
 mod window {
@@ -175,7 +177,7 @@ mod window {
     /// `CreateCoreWebView2EnvironmentWithOptions` as `WebView2Loader.dll` exports it.
     type CreateEnvironment = unsafe extern "system" fn(PCWSTR, PCWSTR, *mut c_void, *mut c_void) -> windows::core::HRESULT;
 
-    /// The window's WebView2 control and its pages folder, kept for the window procedure.
+    /// The window's WebView2 control, kept for the window procedure.
     struct State {
         /// The control's host.
         controller: ICoreWebView2Controller,
@@ -366,7 +368,7 @@ mod window {
         // SAFETY: as above.
         unsafe {
             let s = webview.Settings().map_err(|e| e.to_string())?;
-            // The pages have no scripts (leg 20c); keep the window from becoming a browser.
+            // The pages have no scripts; keep the window from becoming a browser.
             let r = [
                 s.SetIsScriptEnabled(false),
                 s.SetAreDevToolsEnabled(false),

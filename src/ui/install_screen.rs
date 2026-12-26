@@ -1,4 +1,4 @@
-//! Screen 2, Install (IDD_INSTALL), as a few short pages in one window (design leg 8):
+//! Screen 2, Install (IDD_INSTALL), as a few short pages in one window:
 //!
 //! 1. *Where is your game?*: the GOG copy and CD drives found, or a folder the player picks.
 //! 2. *Where should it go?*: the folder, checked as the player types.
@@ -60,7 +60,7 @@ const PAGES: [&[u16]; 5] = [
 /// The edit box's text-changed notification code.
 const EN_CHANGE: u16 = 0x0300;
 
-// The words of the pages (design leg 8, section 11).
+// The words of the pages.
 const HEAD_WHERE: &str = "Where is your game?";
 const HEAD_DEST: &str = "Where should it go?";
 const HEAD_UPDATE: &str = "Add Sierra's official 1.1 update?";
@@ -116,8 +116,8 @@ pub struct Installed {
     pub dest: PathBuf,
     /// The player left the Desktop-shortcut box ticked.
     pub shortcut_wanted: bool,
-    /// The "Check for new versions" box as the player left it when they pressed Finish
-    /// (design leg 12, D10); `None` when the page was left another way.
+    /// The "Check for new versions" box as the player left it when they pressed Finish;
+    /// `None` when the page was left another way.
     pub updates_wanted: Option<bool>,
 }
 
@@ -206,7 +206,7 @@ fn pick_update_file(owner: HWND) -> Option<PathBuf> {
 
 /// The suggested destination: the existing install's folder, so installing again repairs or
 /// changes that install rather than making a second one; else `%LOCALAPPDATA%\CyberStorm`, or
-/// `C:\Games\CyberStorm` when that path is refused (a user name with a space in it; design D3.2).
+/// `C:\Games\CyberStorm` when that path is refused (a user name with a space in it).
 fn default_dest() -> PathBuf {
     if let Some(d) = install::installed_dir().filter(|d| is_install(d)) {
         return d;
@@ -678,7 +678,7 @@ impl InstallScreen {
         self.buttons(h, &[IDC_INSTALL_FINISH], IDC_INSTALL_FINISH);
         win::set_check(h, IDC_INSTALL_SHORTCUT, self.offer_shortcut == Some(true));
         win::visible(h, IDC_INSTALL_SHORTCUT, self.offer_shortcut.is_some());
-        // Off until the player ticks it (design leg 12, C2); someone who already turned it on and
+        // Off until the player ticks it; someone who already turned it on and
         // installs again sees it ticked.
         win::set_check(h, IDC_INSTALL_UPDATES, crate::update_check::Choice::load().check);
         win::set_text(h, IDC_INSTALL_UPDATES_NOTE, super::welcome::NOTE_UPDATES);
@@ -797,7 +797,7 @@ impl Screen for InstallScreen {
 
 /// The text colour of control `id`: the heading's blue, the red of a folder note that names a
 /// problem (`problem`), or `None` (the system's colour) for every other control and for every
-/// control while high contrast is on, so the player's theme decides (design leg 22, rule 6).
+/// control while high contrast is on, so the player's theme decides.
 /// The note says the problem in words either way; the red only adds to it.
 fn colour_for(id: u16, problem: bool, high_contrast: bool) -> Option<u32> {
     if high_contrast {
@@ -811,7 +811,7 @@ fn colour_for(id: u16, problem: bool, high_contrast: bool) -> Option<u32> {
 }
 
 /// Whether to offer the Desktop shortcut on the Done page, ticked or not: offered when Revival
-/// has made none and none of that name is on the Desktop (leg 8, section 7); ticked on a first
+/// has made none and none of that name is on the Desktop; ticked on a first
 /// install, unticked on a later one.
 fn shortcut_offer(first_install: bool) -> Option<bool> {
     let recorded = crate::created::record_path()

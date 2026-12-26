@@ -1,8 +1,8 @@
 # MissionForce: CyberStorm: community facts on resolution, display and modern Windows
 
-**Objective.** This collects every measured or observed fact the communities hold about how CyberStorm 1 behaves with resolution, full-screen and windowed modes, the user interface at high resolution, where it stores its settings, and what breaks on Windows 10 and 11. A launcher designer should be able to use it to tell settled fact from guesswork.
+**Objective.** I collected every measured or observed fact the player communities hold on how CyberStorm 1 behaves with resolution, full-screen and windowed modes, the interface at high resolution, where it stores its settings, and what breaks on Windows 10 and 11. Whoever designs the launcher should be able to tell settled fact from guesswork.
 
-**Tiers:** **R1** = read first-hand (I opened the page or file myself). **R2** = quoted second-hand (someone quoting a deleted post, or a search-engine summary). **D** = deduced by me from related facts. Dates are post dates. "jg" = juanitogan (Matt Jernigan, the RBXIT author). Source keys are listed at the end. Gathered 2026-11-17.
+**Tiers:** **R1** = I read it first-hand (opened the page or file myself). **R2** = quoted second-hand (someone quoting a deleted post, or a search-engine summary). **D** = I deduced it from related facts. Dates are post dates. "jg" = juanitogan (mj.Jernigan, the author of RBXIT, the community fix patch). Source keys are listed at the end. Gathered 2026-11-17.
 
 ## (a) Fact table
 
@@ -18,7 +18,7 @@
 | 6 | The RBXIT patch plus a CD copy runs at **1920x1200** on Windows (version not stated). | G1 #29 | Stah2593, 2019-07-29 | R1 |
 | 8 | **The GOG build** forces the desktop to **800x600** at every launch, with the game at 640x480 inside it. Maximising the window does not change this. | G1 #4, #12, #13 | Dexee, NightCabbage, 2019-07-24/25 | R1 |
 | 9 | **GOG EXE hex edit:** "In CSTORM.EXE, at offset 7F807 is 20 03 00 00 (800) and at 7F811 is 58 02 00 00 (600). Change to your preferred resolution." This must be used with *fills entire screen* turned on. darktjm later deleted all his posts, so his words survive only as cibotx's quote. | G1 #18 quoting darktjm | darktjm (deleted), 2019-07-26 | R2 |
-| 10 | The hex edit was confirmed at **2560x1440**. The screenshot shows HxD on `D:\GOG\Missionforce Cyberstorm\CSTORM.EXE`. Bytes from 0x7F800 read `C7 05 71 4F 51 00 [00 0A 00 00] C7 05 75 4F 51 00 [A0 05 00 00]`, which are two `mov dword [0x514F71]/[0x514F75], imm32` instructions holding width 2560 and height 1440. A search for 1440 found 8 hits. | G1 #18 attachment (I viewed it) | cibotx, 2019-07-26 | R1 |
+| 10 | The hex edit was confirmed at **2560x1440**. The screenshot shows HxD on `D:\GOG\Missionforce Cyberstorm\CSTORM.EXE`. Bytes from 0x7F800 read `C7 05 71 4F 51 00 [00 0A 00 00] C7 05 75 4F 51 00 [A0 05 00 00]`, which are two instructions storing a 32-bit number at 0x514F71 and at 0x514F75: width 2560 and height 1440. A search for 1440 found 8 hits. | G1 #18 attachment (I viewed it) | cibotx, 2019-07-26 | R1 |
 | 11 | The offsets apply to **GOG's** CSTORM.EXE. Nobody cites an 800x600 switch for the CD EXE, and CD users report the game filling the screen at desktop resolution (rows 1, 6). | rows 8 to 10 | — | D |
 | 12 | GOG workaround without editing the EXE: turn off *fills entire screen*, restart, let the game switch the desktop to 800x600, set the desktop back, then maximise the window. One user got 3440x1440 with black bars top and bottom. | G1 #13 | NightCabbage, 2019-07-25 | R1 |
 | 13 | That same workaround gave another user "super tiny" menus and **corrupted combat maps**. I viewed the screenshot: the terrain and UI are sheared diagonally, as if the row width did not match the window width. | G1 #14 attachment | cibotx, 2019-07-25 | R1 (picture) / D (cause) |
@@ -28,7 +28,7 @@
 | 17 | The SIERRA.INF edit did **not** work for three users: neuhnee01 (1920x1080 native), ergotoxin, and Pode, who was "still locked to 800x600 even after editing sierra.ini". | G2 #1; G1 #38; G3 #2 | 2022-11-05; 2025-09-10; 2026-09-21 | R1 |
 | 18 | "The game displays proper resolution now on Windows 10 and Windows 11... still broken on Wine and Windows 7", with installer `setup_missionforce_cyberstorm_1.1_(31064).exe`. Another user reinstalled from that installer and saw no change. | G3 | LeadProphet / Pode, 2026-09-20/21 | R1 |
 | 19 | gogdb shows GOG's offline installer was removed and re-added on 2026-06-22/23, with the same version 1.1 and the same 248.5 MB. The Galaxy build is still dated 2019-07-18. | S2 | gogdb | R1 |
-| 20 | maximilien-noal tried forcing 800x600 with the Microsoft **ForceDisplayMode** shim, and the game "crashed as if 8bpp mode wasn't used". | I14 | maximilien-noal, 2018-11-13 | R1 |
+| 20 | maximilien-noal tried forcing 800x600 with the Microsoft **ForceDisplayMode** shim (a Windows compatibility fix), and the game "crashed as if 8bpp mode wasn't used". | I14 | maximilien-noal, 2018-11-13 | R1 |
 | 21 | At 640x480 "the menus are not displayed (unless Alt is pressed)". | I14 | maximilien-noal, 2018-11-13 | R1 |
 | 24 | The original help text says *Game always fills entire screen* applies "if you are using a screen resolution greater than 640x480", and that the battle-terrain option "will slow down the game and should not be selected on 486 systems". | M2 (museum rebuild of the original help) | Dynamix text | R1 |
 | 25 | *Automatic terrain scroll* works "only in full-screen mode". Under DxWnd's forced window, edge-scrolling misbehaves because "CS seems to detect the forced window and thinks it is 640x480". | M2; W2 | Dynamix; jg | R1 |
@@ -60,15 +60,15 @@
 
 | # | Fact | Source | Who, date | Tier |
 |---|---|---|---|---|
-| 41 | Without 256-colour mode the game fails with **"GFXCDSSurface::create: Failed to create a surface"** (graph\gfx\g_cds.c #114) or an access violation at 0047571e. | W1 | jg | R1 |
-| 42 | RBXIT's SDB applies exactly two fixes to CSTORM.EXE: **256Color** and **GetDiskFreeSpace2GB**. RBXIT does **not** patch CSTORM.EXE at all, so it changes nothing about resolution. | X1 (SDB strings and setup.bat, extracted without running) | jg, 2017-12-06 | R1 |
+| 41 | Without 256-colour mode the game fails with **"GFXCDSSurface::create: Failed to create a surface"** or an access violation at 0047571e. | W1 | jg | R1 |
+| 42 | RBXIT's SDB (its Windows compatibility database) applies exactly two fixes to CSTORM.EXE: **256Color** and **GetDiskFreeSpace2GB**. RBXIT does **not** patch CSTORM.EXE at all, so it changes nothing about resolution. | X1 (SDB strings and setup.bat, extracted without running) | jg, 2017-12-06 | R1 |
 | 43 | Earlier shims were DisableUserCallbackException (removed in r5) and RunAsHighest_GW (r3, removed in r5). The r5 fix added tests and conditional jumps in 3 places, skipping 6 instructions, inside **CWARSDLL.DLL**. | B (post body) | jg | R1 |
 | 44 | Matt's search also came across the **DWM8And16BitMitigation** flag, but he did not adopt it. | B (post body) | jg | R1 |
-| 45 | **The game draws through GDI, not DirectDraw.** The DxWnd author lists "Pure GDI: 1) MissionForce: CyberStorm" in his palette testbed. | D1 | ghotik (gho), 2025-05-21 | R1 |
+| 45 | **The game draws through GDI (Windows' built-in drawing calls), not DirectDraw (the old DirectX drawing library).** The DxWnd author lists "Pure GDI: 1) MissionForce: CyberStorm" in his palette testbed. | D1 | ghotik (gho), 2025-05-21 | R1 |
 | 46 | "Cyberstorm runs in a window and uses GDI. It even runs inside Windows 3.11 with Win32s, but without sound (DirectSound)." Elsewhere: "doesn't even use fullscreen not even directdraw, only GDI and WINMM… uses WINMM to play the introduction video". | V1; V2 | xcomcmdr, 2020-12-03 / 2019-03-07 | R1 (Wayback copies) |
 | 47 | In jg's DxWnd notes the *DirectX version hook* "doesn't apply to CS", and he hooks mainly "to wrap GDI with DirectX". | W2 | jg, 2016 | R1 |
 | 48 | MobyGames (2010 copy): video mode "Window", minimum DirectX 3, 486DX2, 8 MB RAM, Windows 95. | S3 | MobyGames | R1 (archived copy) |
-| 49 | On Windows 7 the FMVs show split frames and roughly 4-bit colour, but on Windows 10 they play in 24-bit colour. DxWnd's *Synchronize GDI to ddraw palette* fixes Windows 7 and also removes the need for the 256-colour shim. | W1; W2 | jg | R1 |
+| 49 | On Windows 7 the FMVs (the full-motion video cut-scenes) show split frames and roughly 4-bit colour, but on Windows 10 they play in 24-bit colour. DxWnd's *Synchronize GDI to ddraw palette* fixes Windows 7 and also removes the need for the 256-colour shim. | W1; W2 | jg | R1 |
 | 50 | On Windows XP, ACT's **ForceDefaultSystemPaletteEntries** fixed GFXCDSSurface. | V3 via search summary | DosFreak | R2 |
 
 ### DxWnd settings posted
@@ -111,21 +111,21 @@
 
 ## (b) Contradictions
 
-1. **GDI or DirectDraw.** Our brief calls the game "8-bit DirectDraw". Four sources say it draws through GDI only: the DxWnd author (row 45), xcomcmdr (row 46), jg's DxWnd notes (row 47), and MobyGames' "Window" mode (row 48). DirectX appears only for sound. Any launcher design that assumes a DirectDraw wrapper (cnc-ddraw, dgVoodoo) will help should be checked first.
+1. **GDI or DirectDraw.** An early assumption was that the game is "8-bit DirectDraw". Four sources say it draws through GDI only: the DxWnd author (row 45), xcomcmdr (row 46), jg's DxWnd notes (row 47), and MobyGames' "Window" mode (row 48). DirectX appears only for sound. Check any launcher design that counts on a DirectDraw wrapper (cnc-ddraw, dgVoodoo) helping.
 2. **The highest usable resolution.** jg wrote "even 1080p", but users ran 1920x1200 (RBXIT), 2560x1440 and 3440x1440 (GOG). No source gives a hard cap. Only the multiple-of-4 rule is stated, and the 1080p limit is jg's readability judgement (row 5), not a measured failure.
 3. **Windowed mode.** jg says only some window sizes render correctly. GOG users saw it work at 3440x1440, a sheared picture (row 13), and a misaligned mouse (row 14).
 4. **Hiding the menu bar.** One user says it cannot be hidden (row 28), but the original help implies a setting exists (row 29).
 5. **The SIERRA.INF edit on GOG.** Two users say it works (rows 15 and 16) and three say it does not (row 17).
 6. **The 2026 GOG installer.** One user says the resolution is fixed, another says it is not (row 18).
 7. **Save/load on GOG.** GOG is assumed to be fixed, yet it crashed on Windows 10 21H2 until the Windows 95 compatibility mode was set (row 57). jg warns that compatibility-tab settings break RBXIT.
-8. **Where preferences are saved.** jg is unsure it is CSTORM.SET (row 35). No other source checked.
+8. **Where preferences are saved.** jg is unsure it is CSTORM.SET (row 35), and no other source checked.
 9. **FMV colour.** Windows 10 plays the videos in 24-bit colour (jg), but GOG users report black screens or no intro (rows 62 and 68).
 
 ## (c) Sites that failed or were only partly read
 
-- **VOGONS (vogons.org), live site.** curl got "Connection refused" on port 443 from the research machine. community-read `--render` failed with "No CDP browser returned usable html". Driving Chromium directly returned nothing, and WebFetch failed with no output. Workaround: I read the Wayback copies of topics t=77974 and t=65308. The Wayback copy of p=1358870 parsed to nothing. Thread p=4652 (the XP fix with 256 colours and ForceDefaultSystemPaletteEntries) has no snapshot, so it is known only through a search-engine summary (R2). **VOGONS search results themselves went unread**, so other CyberStorm threads may exist there.
-- **MobyGames current specs page.** WebFetch got HTTP 403, and community-read and direct Chromium both got the Cloudflare "Just a moment". I read the Wayback 2010 techinfo copy instead.
-- **Reddit r/gog.** The Atom feed returned 403 and 429, and the Arctic Shift search timed out. It failed twice, minutes apart (queries "cyberstorm" and "missionforce"). **r/gog is unread.**
+- **VOGONS (vogons.org), live site.** curl got "Connection refused" on port 443 from my research machine. A headless browser and a plain fetch returned nothing either. Workaround: I read the Wayback copies of topics t=77974 and t=65308. The Wayback copy of p=1358870 parsed to nothing. Thread p=4652 (the XP fix with 256 colours and ForceDefaultSystemPaletteEntries) has no snapshot, so it is known only through a search-engine summary (R2). **VOGONS search results themselves went unread**, so other CyberStorm threads may exist there.
+- **MobyGames current specs page.** A plain fetch got HTTP 403, and a headless browser got the Cloudflare "Just a moment" page. I read the Wayback 2010 techinfo copy instead.
+- **Reddit r/gog.** The Atom feed returned 403 and 429, and the Arctic Shift search (a Reddit archive) timed out. It failed twice, minutes apart (queries "cyberstorm" and "missionforce"). **r/gog is unread.**
 - **Reddit r/oldgames.** The Atom feed returned 403. The Arctic Shift *title* search found zero matches, but post bodies and comments were not searched.
 - **DxWnd forum.** I read the search results (7 hits) and the "GDI palette revision" thread. The "Warlords 3 DLR" mentions were seen only as search snippets. "Cyberstorm 2 troubles" is about CS2 and was not read.
 - **namethattech blog.** I read the post body and all five comment pages (pages 1 to 5; the default page equals page 5). I read only the 50 of 111 comments that mention CyberStorm, and cut long comments off at 2,200 characters.

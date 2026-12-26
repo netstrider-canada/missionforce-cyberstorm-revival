@@ -1,6 +1,6 @@
-//! The Credits text against the repository (design leg 10, section 10): every vendored component
+//! The Credits text against the repository: every vendored component
 //! is credited with its licence, each licence keeps every word of its file (only line ends inside
-//! paragraphs became spaces, C6), the music block is there exactly when the build carries a
+//! paragraphs became spaces), the music block is there exactly when the build carries a
 //! track, and the public README names every component too.
 
 use missionforce_cyberstorm_revival::{credits, music};
@@ -87,8 +87,8 @@ fn the_music_appears_exactly_with_a_track() {
 
 #[test]
 fn the_public_readme_names_every_component() {
-    // The README is public/README.md in claw and README.md at the top of the public copy
-    // (export-public.sh moves it), so the test reads whichever this checkout has.
+    // The README may be at public/README.md or at the top of the repository,
+    // so the test reads whichever this checkout has.
     let path = [root().join("public/README.md"), root().join("README.md")].into_iter().find(|p| p.exists()).expect("no README");
     let readme = std::fs::read_to_string(path).unwrap().to_lowercase();
     for n in vendored() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# help-manifest.sh - list every page and every anchor in a compiled help file (design leg 20,
-# docs/investigation/leg20-design.md, "The topic table").
+# help-manifest.sh - list every page and every anchor in a compiled help file (the topic
+# table).
 #
 # Usage: tools/help-manifest.sh <METALSTO.chm> [> resources/help/metalsto-manifest.txt]
 #

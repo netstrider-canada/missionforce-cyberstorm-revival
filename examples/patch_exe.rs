@@ -1,12 +1,12 @@
-//! Apply the launcher's fixes to copies of the game files, for checking outside the launcher.
+//! Apply the launcher's fixes to copies of the English 1.00a game files (that edition only: it always
+//! loads the 1.00a-en patch tables), for checking outside the launcher.
 //!
 //! Usage: patch_exe <pristine CSTORM.exe> <pristine CWARSDLL.DLL> <out dir> <sharp|smooth>
 //!        [--no-p3] [--no-p5]
 //!
-//! Writes <out dir>/CSTORM-<look>.exe and <out dir>/CWARSDLL.DLL and prints each file's
-//! SHA-256, the virtual address and size of the two added sections, and the file offsets of the
-//! nine sites, the caves and the table (design leg 14), so `tools/patch-oracle.sh` can
-//! disassemble them with objdump. The executable needs CSFIT.DLL beside it to run.
+//! Writes <out dir>/CSTORM-<look>.exe and <out dir>/CWARSDLL.DLL and prints each file's SHA-256,
+//! the virtual address and size of the two added sections, and the file offsets of the nine sites,
+//! the caves and the table, so `tools/patch-oracle.sh` can disassemble them with objdump. The executable needs CSFIT.DLL beside it to run.
 
 use missionforce_cyberstorm_revival::{cave, editions, patch, pe};
 use std::env;
@@ -38,7 +38,7 @@ fn main() {
     });
     println!("edition: {} ({})", ed.name, ed.id);
 
-    // Executable: the fixed patches, then the cave.
+    // Executable: the fixed patches (1.00a-en table), then the cave.
     let table = patch::load(patch::tables::CSTORM_1_00A_EN).unwrap();
     let pe_exe = pe::Pe::parse(&exe).unwrap();
     let applied = patch::apply(&pe_exe, &mut exe, &table, &|p| match p.id.as_str() {
@@ -84,7 +84,7 @@ fn main() {
     fs::write(&exe_path, &exe).unwrap();
     println!("{}  {}", editions::sha256_hex(&exe), exe_path.display());
 
-    // DLL: the save/load fix.
+    // DLL: the save/load fix (1.00a-en table).
     let dtable = patch::load(patch::tables::CWARSDLL_1_00A_EN).unwrap();
     let pe_dll = pe::Pe::parse(&dll).unwrap();
     let dapplied = patch::apply(&pe_dll, &mut dll, &dtable, &|_| true).unwrap();

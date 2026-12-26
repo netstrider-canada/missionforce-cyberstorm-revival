@@ -26,7 +26,7 @@
 #   sed 's/__REV__/2025,06,20/' $V/ogg-winmm/ogg-winmm.rc.in | \
 #       i686-w64-mingw32-windres -O coff -o $B/ogg-winmm.rc.o
 #   i686-w64-mingw32-gcc -m32 -std=gnu99 -static-libgcc \
-#       -Wl,--enable-stdcall-fixup,--gc-sections,--no-insert-timestamp -s -O2 -shared \
+#       -Wl,--enable-stdcall-fixup,--gc-sections,--no-insert-timestamp,--image-base=0x702c0000 -s -O2 -shared \
 #       -o $B/winmm.dll ogg-winmm.c player.c stubs.c ogg-winmm.def $B/ogg-winmm.rc.o \
 #       -I$V/libogg/include -I$V/libvorbis/include -L$B/lib \
 #       -lwinmm -l:libvorbisfile.a -l:libvorbis.a -l:libogg.a
@@ -35,6 +35,10 @@
 #   - __REV__ is the vendored commit's date (2025,06,20), not the build day, so the version
 #     resource does not change from day to day;
 #   - --no-insert-timestamp so the PE header carries no link time;
+#   - --image-base=0x702c0000 so the load address does not depend on the folder: without it
+#     MinGW's ld picks one from a hash of the output file's full path (2026-12-18, found when
+#     the code was built from another folder); 0x702c0000 is the recorded builds' address, so the hash
+#     is unchanged;
 #   - the explicit -I/-L for /usr/i686-w64-mingw32 are dropped (the cross gcc searches them).
 # Together these make the DLL byte-identical from build to build (the script prints its SHA-256).
 #
@@ -81,7 +85,7 @@ fi
 echo "== ogg-winmm (32-bit)"
 sed "s/__REV__/$REV/" "$V/ogg-winmm/ogg-winmm.rc.in" | $WINDRES -O coff -o "$B/ogg-winmm.rc.o"
 (cd "$V/ogg-winmm" && $CC -m32 -std=gnu99 -static-libgcc \
-    -Wl,--enable-stdcall-fixup,--gc-sections,--no-insert-timestamp -s -O2 -shared \
+    -Wl,--enable-stdcall-fixup,--gc-sections,--no-insert-timestamp,--image-base=0x702c0000 -s -O2 -shared \
     -o "$B/winmm.dll" ogg-winmm.c player.c stubs.c ogg-winmm.def "$B/ogg-winmm.rc.o" \
     $INC -L"$LIBDIR" -lwinmm -l:libvorbisfile.a -l:libvorbis.a -l:libogg.a)
 
@@ -100,6 +104,6 @@ EXPORTS="$($OBJDUMP -p "$OUT/WINMX.DLL" | sed -n '/\[Ordinal\/Name Pointer\] Tab
 echo "exports:   $(echo "$EXPORTS" | grep -cE '^\s*\[ *[0-9]+\] ') names"
 missing=0
 for f in mciSendCommandA mciSendStringA mciGetErrorStringA; do
-    if echo "$EXPORTS" | grep -qE "\] $f\$"; then echo "  exported: $f"; else echo "  MISSING:  $f"; missing=1; fi
+    if echo "$EXPORTS" | grep -qE "^[[:space:]]*\[ *[0-9]+\].*[[:space:]]$f\$"; then echo "  exported: $f"; else echo "  MISSING:  $f"; missing=1; fi
 done
 exit $missing

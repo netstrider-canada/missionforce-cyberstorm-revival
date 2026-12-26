@@ -26,7 +26,7 @@
 # three spots skipping six instructions); ours is derived from the code and verified by the
 # dynamic save/load test, not copied.
 
-# D2: the crash when Save or Open is pressed (public issue #1; design leg 15). Read first-hand
+# D2: the crash when Save or Open is pressed (public issue #1). Read first-hand
 # from the three DLLs on 2026-11-27: 10016e81 here (10016ec1 in 1.10 and GOG, the same 0x125
 # bytes) is MFC's common-dialog hook procedure. For a registered message (Save or Open pressed,
 # share violation, list selection, colour OK) it looks up MFC's object for the dialog window and,

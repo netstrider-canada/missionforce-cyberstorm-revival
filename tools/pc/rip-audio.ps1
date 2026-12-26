@@ -1,5 +1,20 @@
+<#
+.SYNOPSIS
+Rip the CyberStorm CD's music tracks to WAV files, and hash them.
+.DESCRIPTION
+Run on Windows with the CD in a drive. Reads the table of contents and each audio track raw (20 sectors at a time,
+retrying a failed read), writes trackNN.wav files and cd-audio.sha256. The same reads Revival's installer makes
+(src/cdrom.rs). The WAV files are for checking Revival's music, and never go into the repo.
+.PARAMETER Drive
+The CD drive's letter with its colon (default G:).
+.PARAMETER Dest
+Where the WAV files go (default cd-audio under CYBERSTORM_GAME_DIR, else under games\cyberstorm in your home folder).
+.EXAMPLE
+pwsh tools/pc/rip-audio.ps1 -Drive D:
+#>
+param([string]$Drive = 'G:', [string]$Dest = (Join-Path $(if ($env:CYBERSTORM_GAME_DIR) { $env:CYBERSTORM_GAME_DIR } else { Join-Path $HOME 'games\cyberstorm' }) 'cd-audio'))
 $ErrorActionPreference = 'Stop'
-$dest = 'E:\games\cyberstorm\cd-audio'
+$dest = $Dest
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Add-Type -TypeDefinition @'
 using System; using System.IO; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
@@ -33,7 +48,7 @@ public static class CdRip {
     }
     h.Close(); return "sectors " + sectors + " retries " + errs; } }
 '@
-$lba = [CdRip]::Toc('G:')
+$lba = [CdRip]::Toc($Drive)
 $n = $lba.Length / 2
 $tracks = @(); for ($i = 0; $i -lt $n; $i++) { $tracks += [pscustomobject]@{ idx=$i; data=($lba[$i*2] -ne 0); lba=$lba[$i*2+1] } }
 $tracks | Format-Table | Out-String
@@ -42,7 +57,7 @@ for ($i = 0; $i -lt $n-1; $i++) {
   $tn = $i + 1; $start = $tracks[$i].lba; $len = $tracks[$i+1].lba - $start
   $out = "$dest\track{0:00}.wav" -f $tn
   "track $tn lba $start len $len sectors ($([math]::Round($len/75.0,1)) s) -> $out"
-  [CdRip]::Rip('G:', $start, $len, $out)
+  [CdRip]::Rip($Drive, $start, $len, $out)
 }
 Get-ChildItem $dest | Select-Object Length, Name | Format-Table -AutoSize | Out-String
 Get-FileHash "$dest\*.wav" -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path -Leaf $_.Path)" } | Tee-Object "$dest\cd-audio.sha256"

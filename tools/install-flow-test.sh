@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# install-flow-test.sh - prove the step-by-step Install screen's paths (design leg 8, section 13)
+# install-flow-test.sh - prove the step-by-step Install screen's paths
 # end to end under Wine, with no person at the keyboard: every way out returns to Welcome, Back
 # keeps the answers, the keyboard does what each page promises, nothing found is handled, and a
 # source Revival cannot install is refused on the first page.
 #
-# Usage: DISPLAY=:96 CYBERSTORM_GOG=<GOG folder> tools/install-flow-test.sh
+# Usage: DISPLAY=:96 [CYBERSTORM_GOG=<GOG folder>] tools/install-flow-test.sh
 #   Needs the lane prefix from `tools/wine-lane.sh setup` (disc on D:), Wine's own desktop OFF
 #   (`tools/wine-lane.sh desktop off`), a built target/x86_64-pc-windows-gnu/release/
 #   CyberStormRevival.exe, a virtual screen with a window manager on $DISPLAY (Xvfb plus openbox),
-#   xdotool, and CYBERSTORM_GOG naming a GOG copy (for check 8; never in the repo). Refuses to run
+#   xdotool, and a GOG copy (for check 8; never in the repo) in CYBERSTORM_GOG, default
+#   $CYBERSTORM_GAME_DIR/gog. Refuses to run
 #   over an existing Revival install, C:\Games or a GOG folder in the prefix.
 # Checks (each prints ok or FAIL):
 #   1. Esc on the first page, Esc on the folder page, and Alt+F4 (the close box) on the update
@@ -25,11 +26,17 @@
 #   8. A GOG copy whose CSTORM.EXE is not one Revival knows is refused on the first page, and the
 #      Install window stays open.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+revival_run_dir   # this run's own folder for the Wine logs (tools/game-dir.sh)
+export WINEDEBUG=${WINEDEBUG:--all}
 : "${DISPLAY:?set DISPLAY to a virtual screen with a window manager, e.g. DISPLAY=:96}"
-: "${CYBERSTORM_GOG:?set CYBERSTORM_GOG to a GOG copy of the game}"
+CYBERSTORM_GOG=$GAME_GOG   # the GOG copy: CYBERSTORM_GOG, else $CYBERSTORM_GAME_DIR/gog
 C="$WINEPREFIX/drive_c"; U="$C/users/$USER"; DATA="$U/AppData/Local/CyberStormRevival"
 GOG="$C/GOG Games/MissionForce CyberStorm"
 WELCOME="MissionForce: CyberStorm Revival [0-9]+\\.[0-9]+\\.[0-9]+"; INSTALL="Install CyberStorm"
@@ -69,7 +76,7 @@ stop() { wineserver -k 2>/dev/null || true; pause 1; }
 echo "== 0. set-up"
 [ ! -e "$DATA" ] || { echo "Revival's data folder is already in the prefix; run Remove or move it aside first"; exit 2; }
 [ ! -e "$C/Games" ] && [ ! -e "$C/GOG Games" ] || { echo "C:\\Games or C:\\GOG Games already exists in the prefix; remove it first"; exit 2; }
-[ -f "$CYBERSTORM_GOG/CSTORM.EXE" ] || { echo "no CSTORM.EXE in $CYBERSTORM_GOG"; exit 2; }
+game_copy_ready gog || exit 2
 stop; start
 
 echo "== 1. every way out returns to Welcome"

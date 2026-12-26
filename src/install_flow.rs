@@ -1,10 +1,10 @@
-//! The step-by-step Install screen's decisions and words that need no window (design leg 8), kept
+//! The step-by-step Install screen's decisions and words that need no window, kept
 //! here so the host `cargo test` checks them: which pages a source visits, the update question's
 //! default, the progress line, the Done page's note, and path shortening for the radio rows.
 //! The screen itself is `ui::install_screen` (Windows only).
 
-/// What each install step does, as the Installing page says it (leg 8, 5.4; wording approved
-/// 2026-11-19), in the order of `install::STEP_NAMES` (which stays as the log and the report name
+/// What each install step does, as the Installing page says it,
+/// in the order of `install::STEP_NAMES` (which stays as the log and the report name
 /// the steps). Step 2's words depend on the source: see [`doing`].
 pub const STEP_DOING: [&str; 12] = [
     "Find the game files",
@@ -66,7 +66,7 @@ pub fn size_words(bytes: u64) -> String {
     }
 }
 
-/// The folder page's space line (wording approved 2026-11-19), and whether the drive has room.
+/// The folder page's space line, and whether the drive has room.
 /// The need is rounded up to the next 10 MB, as it is an estimate.
 pub fn space_line(need: u64, free: u64) -> (String, bool) {
     const TEN_MB: u64 = 10 * 1024 * 1024;
@@ -85,9 +85,9 @@ pub fn needs_update_page(id: &str) -> bool {
     id == "1.00a-en"
 }
 
-/// The update question's first answer (leg 8, section 8): an existing install's own choice when
-/// installing again over it (a repair must not flip it), otherwise `fresh_default` (on, per
-/// the 2026-11-19 decision; `install::OFFICIAL_UPDATE_DEFAULT`).
+/// The update question's first answer: an existing install's own choice when
+/// installing again over it (a repair must not flip it), otherwise `fresh_default` (on by
+/// default; `install::OFFICIAL_UPDATE_DEFAULT`).
 pub fn update_default(existing: Option<bool>, fresh_default: bool) -> bool {
     existing.unwrap_or(fresh_default)
 }

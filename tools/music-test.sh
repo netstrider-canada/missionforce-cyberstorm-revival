@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# music-test.sh - prove the launcher's own music (design leg 9, section 14) end to end under
+# music-test.sh - prove the launcher's own music end to end under
 # Wine, with no person at the keyboard: it fails quietly with no sound device, really plays with
 # one, Alt+M turns it off and on and the choice is remembered, it stops for the game and comes
 # back after, and Uninstall takes the choice away.
@@ -25,9 +25,15 @@
 #      game runs.
 #   6. Uninstall deletes music.toml with the rest of the data folder.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+revival_run_dir   # this run's own folder for the Wine logs (tools/game-dir.sh)
+export WINEDEBUG=${WINEDEBUG:--all}
 : "${DISPLAY:?set DISPLAY to a virtual screen with a window manager, e.g. DISPLAY=:96}"
 EXE="$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe"
 C="$WINEPREFIX/drive_c"; U="$C/users/$USER"; DATA="$U/AppData/Local/CyberStormRevival"

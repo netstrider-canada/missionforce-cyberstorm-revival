@@ -1,4 +1,4 @@
-//! Screen 6, Remove (IDD_REMOVE, design leg 6, D6.5): says what will go, offers to keep the
+//! Screen 6, Remove (IDD_REMOVE): says what will go, offers to keep the
 //! saved games (ticked by default), and on Remove carries out [`crate::remove::plan`] and tells
 //! the player what happened. Cancel is the default button, so Enter never removes by accident.
 
@@ -7,6 +7,7 @@ use super::ids::*;
 use super::win::{self, Screen};
 use crate::created::{self, Created};
 use crate::remove::{self, RemovePlan, Where};
+use crate::screen_rules::{by_folder, megabytes, sentence_list};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::HWND;
 
@@ -35,20 +36,6 @@ impl Screen for RemoveScreen {
             IDC_REMOVE_CANCEL | win::ID_CANCEL => win::end(h, 0),
             _ => {}
         }
-    }
-}
-
-/// Size in megabytes, rounded, as a player reads it.
-fn megabytes(bytes: u64) -> String {
-    format!("{} MB", (bytes + 512 * 1024) / (1024 * 1024))
-}
-
-/// Join items as a sentence does: "a", "a and b", "a, b and c".
-fn sentence_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 
@@ -88,27 +75,6 @@ fn describe(plan: &RemovePlan, install_dir: Option<&Path>, created: &Created) ->
         ));
     }
     t
-}
-
-/// Files grouped by folder, one line each, so a long list does not wrap into a jumble: the
-/// folder, then its few file names or how many files.
-fn by_folder(files: &[PathBuf]) -> Vec<String> {
-    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
-    for f in files {
-        let dir = f.parent().map(|d| d.display().to_string()).unwrap_or_default();
-        let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match groups.iter_mut().find(|(d, _)| *d == dir) {
-            Some((_, names)) => names.push(name),
-            None => groups.push((dir, vec![name])),
-        }
-    }
-    groups
-        .into_iter()
-        .map(|(dir, names)| match names.len() {
-            1..=3 => format!("{dir}\\ {}", names.join(", ")),
-            n => format!("{dir}\\ ({n} files)"),
-        })
-        .collect()
 }
 
 /// What the closing message says.
@@ -168,7 +134,7 @@ pub fn show(app: &App) -> bool {
             return false;
         }
     };
-    // Copies of Revival's own program an update left beside it (design leg 12): its by name, so
+    // Copies of Revival's own program an update left beside it are listed by name, so
     // Uninstall takes them with everything else. Revival's running file itself is never touched.
     let mut plan = plan;
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {

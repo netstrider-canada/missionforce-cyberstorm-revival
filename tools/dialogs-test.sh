@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # dialogs-test.sh - drive every window the game's menu bar opens, under Wine, with no person at
-# the keyboard (design leg 16.2; rows 13 to 19 and 30 to 38 of docs/investigation/leg16-game-coverage.md;
-# Help > Contents through patch M1, design leg 17).
+# the keyboard.
 #
 # Usage: DISPLAY=:96 tools/dialogs-test.sh                            the disc (1.00)
 #        DISPLAY=:96 DIALOGS_UPDATE=1 tools/dialogs-test.sh           Sierra's 1.1 update (downloads it)
 #        DISPLAY=:96 DIALOGS_GOG=<GOG folder> tools/dialogs-test.sh   a GOG copy
 #   Needs what tools/save-test.sh needs (see tools/lane-lib.sh). Screenshots in $SHOTS (default
-#   /tmp/revival-dialogs-test), named dialogs-<check>.png. Lines marked "note" record what happened
+#   $REVIVAL_RUN_DIR/dialogs-shots), named dialogs-<check>.png. Lines marked "note" record what happened
 #   for a person (folders, versions, what Get Help does under Wine); they never fail the run.
 # Route and screen positions (read from the running game at 1920 x 1080 under openbox, 2026-11-27):
 #   Game menu items sit 30 (Save Game), 47 (Load Game), 73 (Save Herc Configuration), 90 (Load
@@ -31,9 +30,9 @@
 #     Get Help) each run in a game session of their own.
 # Checks (each prints ok or FAIL):
 #   1. Help > About opens a window and OK closes it.
-#   2. At the base, every menu-bar menu opens (shots for row 13's list), Base > Jump to reaches
+#   2. At the base, every menu-bar menu opens (a shot of each), Base > Jump to reaches
 #      each place, and the game keeps running.
-#   3. Row 33: where Game > Save Game writes a bare file name on first use and after a save
+#   3. Where Game > Save Game writes a bare file name on first use and after a save
 #      elsewhere (noted), and both saves are written.
 #   4. The Save window's other buttons: Cancel writes nothing; saving over an existing name replaces
 #      it (if a replace prompt comes, No keeps the old file and Yes replaces it; on the disc
@@ -46,30 +45,32 @@
 #   7. Checks 4 and 5 again with the common-dialog lookup forced to fail (D2 in place).
 #   8. The negative control: Save Herc Configuration with the lookup forced and D2 taken out must
 #      crash, which proves the Herc windows go through the same hook as Save Game.
-#   9. MFC's dialog procedure lookup (AfxDlgProc, section 9 of the leg 16 doc) forced to fail with
+#   9. MFC's dialog procedure lookup (AfxDlgProc) forced to fail with
 #      D1 in place: Prefs and About are opened and what happens is noted.
-#  10. The installed CSTORM.exe keeps the game's own help command text (leg 17's M1 is retired,
-#      design leg 20). Help > Contents (not on GOG, which has no such item, which is noted) runs
+#  10. The installed CSTORM.exe keeps the game's own help command text (the earlier patch M1
+#      is retired). Help > Contents (not on GOG, which has no such item, which is noted) runs
 #      Revival's help opener, whose test trace (CSR_HELP_TRACE) names contents.htm, and the help
 #      viewer (hh.exe) starts on it; no error box. Negative control: with METALSTO.chm moved away,
 #      the opener falls back to the web manual: Wine's browser, pointed at a recording script, is
 #      asked for exactly credits::MANUAL_URL. Each in its own game session. Whether the game still
 #      answers its menu afterwards (Help > About opens) is printed as ok, or as a KNOWN-WINE line
 #      that does not fail the run: under Wine the game takes no input once another window has had
-#      the foreground (leg 16 section 8.4), which the designer accepted as a Wine-only limit of the
+#      the foreground, which the maintainer accepted as a Wine-only limit of the
 #      test platform (2026-12-08); it is checked separately on Windows 11. The
 #      game is started afresh for check 11, so the fault cannot reach it.
 #  11. Help > Get Help (F1), last of all, in its own session (noted; not on GOG): under Wine it
-#      shows no window and has left the menu bar dead (leg 16 section 8.4), so nothing runs after it.
+#      shows no window and has left the menu bar dead, so nothing runs after it.
 # Lines marked "KNOWN-WINE" record a known fault of Wine, not of the game or Revival; they never
 #   fail the run.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
 # Never edit this script while a run is executing it: bash reads a script as it goes.
 # No `set -e`: a window that does not come is a FAIL line with a screenshot, not a silent stop.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -uo pipefail
 LANE_NAME=dialogs
-SOURCE=disc; [ "${DIALOGS_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${DIALOGS_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$DIALOGS_GOG; }
-SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-dialogs-test}
+DIALOGS_GOG=${DIALOGS_GOG:-${CYBERSTORM_GOG:-}}; SOURCE=disc; [ "${DIALOGS_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${DIALOGS_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$DIALOGS_GOG; }
 source "$(dirname "${BASH_SOURCE[0]}")/lane-lib.sh"
 GW='C:\Games\CyberStorm\game'
 MENU_BASE=116; MENU_HELP=156; [ "$SOURCE" = disc ] || MENU_HELP=212
@@ -291,21 +292,21 @@ for place in 47:bioderm 64:hercbay 81:command 30:hercbase; do
 done
 alive && ok "Base > Jump to each place works (shots $(S place-bioderm), place-hercbay, place-command, place-hercbase)" || bad "the game ended jumping between base places"
 
-echo "== 3. row 33: where Save Game writes"
+echo "== 3. where Save Game writes"
 if dlg "Save As" "$MENU_GAME" 30; then
   idshot row33-first "$DLG"; typepath "ROW33A.CBS"; pause 5
   f=$(find "$C" -iname 'ROW33A.CBS' | head -1)
   [ -n "$f" ] && ok "a bare name on first use was saved" || bad "a bare name on first use was not saved; $(S row33-first)"
-  note "row 33, first use: the window opened in the folder shown in $(S row33-first); a bare name landed in ${f#$C/}"
+  note "Save Game, first use: the window opened in the folder shown in $(S row33-first); a bare name landed in ${f#$C/}"
   dlg "Save As" "$MENU_GAME" 30 && { typepath 'C:\Games\ROW33X.CBS'; pause 5; }
   if dlg "Save As" "$MENU_GAME" 30; then
     idshot row33-after "$DLG"; typepath "ROW33B.CBS"; pause 5
     f=$(find "$C" -iname 'ROW33B.CBS' | head -1)
     [ -n "$f" ] && ok "a bare name after a save to C:\\Games was saved" || bad "a bare name after a save elsewhere was not saved; $(S row33-after)"
-    note "row 33, after saving to C:\\Games: the window opened as in $(S row33-after); a bare name landed in ${f#$C/}"
-  else bad "no Save As window for the third save of row 33"; fi
+    note "Save Game, after saving to C:\\Games: the window opened as in $(S row33-after); a bare name landed in ${f#$C/}"
+  else bad "no Save As window for the third save"; fi
 else shot row33-none; bad "no Save As window from Game > Save Game; $(S row33-none)"; fi
-settle row33 || bad "a window stayed open after row 33; $(S row33-settle)"
+settle row33 || bad "a window stayed open after the Save Game check; $(S row33-settle)"
 
 echo "== 4. the Save window's buttons (real DLL)"
 pick "$MENU_BASE" 30; pause 6
@@ -394,8 +395,8 @@ if session dlg; then
 fi
 stop; dll_restore && ok "the real DLL is back in place" || bad "the game folder's DLL is not the real one after the variants"
 
-echo "== 10. Help > Contents (the help opener, design leg 20), each in a game of its own"
-# The game keeps its own help command text (leg 17's M1 is retired) and runs Revival's opener.
+echo "== 10. Help > Contents (the help opener), each in a game of its own"
+# The game keeps its own help command text (the earlier patch M1 is retired) and runs Revival's opener.
 [ "$(LC_ALL=C grep -c -a -F 'MANUAL\MVIEWER2 -i %s METALSTO.MVB' "$GEXE")" = 1 ] && [ "$(LC_ALL=C grep -c -a -F 'explorer https' "$GEXE")" = 0 ] \
   && ok "CSTORM.exe keeps the game's own help command text, no web address (M1 retired)" || bad "CSTORM.exe does not hold the game's own help command text exactly once"
 if [ "$SOURCE" = gog ]; then
@@ -426,12 +427,12 @@ if session contents; then
     && ok "no error box and no opener left running after Help > Contents (other windows: $(others))" \
     || bad "after Help > Contents an error box or the opener stayed (windows: $(others)); $(S help-contents)"
   # Recorded, never failed, under Wine: once any other window has had the foreground the game takes
-  # no more input (leg 16 section 8.4; leg 20 As built, third run). The designer accepted this as a
+  # no more input (seen again on the help opener's third run). The maintainer accepted this as a
   # Wine-only limit of the test platform (2026-12-08); it is checked separately on Windows 11.
   if menu_answers contents-menu && { n1=$(gwins); pick "$MENU_HELP" "$ABOUT_Y"; wait_for 10 bash -c "[ \$(xdotool search --onlyvisible --pid $GPID 2>/dev/null | wc -l) -gt $n1 ]"; }; then
     shot contents-about; ok "the game still answers its menu after Help > Contents (Help > About opens; $(S contents-about))"
     focus_game; xdotool key Return; pause 2
-  else shot contents-about; echo "   KNOWN-WINE after Help > Contents the game's menu does not answer (Help > About opened nothing): the Wine foreground fault, leg16-game-coverage.md section 8.4; checked separately on Windows 11; $(S contents-about)"; fi
+  else shot contents-about; echo "   KNOWN-WINE after Help > Contents the game's menu does not answer (Help > About opened nothing): the Wine foreground fault; checked separately on Windows 11; $(S contents-about)"; fi
   alive && ok "the game keeps running after Help > Contents" || bad "the game ended after Help > Contents"
 fi
 stop

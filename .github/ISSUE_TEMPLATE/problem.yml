@@ -24,14 +24,16 @@ body:
   - type: input
     id: display
     attributes:
-      label: Screen size and picture scale
-      placeholder: 2560 x 1440, picture scale 2
+      label: Screen size, and full screen or window
+      placeholder: 2560 x 1440, full screen
   - type: dropdown
     id: edition
     attributes:
-      label: Which disc
+      label: Which copy of the game
       options:
         - Original CD, version 1.00 (English)
+        - Original CD with Sierra's 1.1 update
+        - GOG copy
         - Another disc or version (say which below)
         - Not sure
   - type: textarea

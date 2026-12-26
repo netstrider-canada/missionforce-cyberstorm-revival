@@ -1,17 +1,17 @@
 /*
- * wav2ogg.c - the launcher's Ogg Vorbis encoder shim.
+ * wav2ogg.c - the launcher's Ogg Vorbis encoder shim. MIT licence, as the rest of Revival.
  *
  * Encodes interleaved signed 16-bit PCM to an Ogg Vorbis stream through the statically linked
  * libvorbis/libvorbisenc and libogg (vendor/, see vendor/VENDORED.md). The encoded bytes are
  * handed to a caller-supplied write callback page by page, so the Rust side
  * (src/vorbis.rs) can collect them into a Vec without this file allocating the output.
  *
- * The sequence follows libvorbis's own examples/encoder_example.c: vorbis_info_init,
- * vorbis_encode_init_vbr, a comment block, vorbis_analysis_init + vorbis_block_init, the three
- * header packets flushed onto their own page(s), then the analysis loop in 1024-frame blocks
- * (vorbis_analysis_buffer / vorbis_analysis_wrote / vorbis_analysis_blockout / vorbis_analysis /
- * vorbis_bitrate_addblock / vorbis_bitrate_flushpacket / ogg_stream_packetin / ogg_stream_pageout),
- * end of stream signalled with vorbis_analysis_wrote(0), and every structure cleared.
+ * The call sequence follows libvorbis's own examples/encoder_example.c (Xiph.Org, BSD-3-Clause,
+ * vendor/libvorbis/COPYING): vorbis_info_init, vorbis_encode_init_vbr, a comment block,
+ * vorbis_analysis_init + vorbis_block_init, the three header packets flushed onto their own
+ * page(s), then the analysis loop in 1024-frame blocks (vorbis_analysis_buffer / _wrote /
+ * _blockout / vorbis_analysis / vorbis_bitrate_addblock / _flushpacket / ogg_stream_packetin /
+ * ogg_stream_pageout), end of stream signalled with vorbis_analysis_wrote(0), every structure cleared.
  */
 
 #include <stddef.h>

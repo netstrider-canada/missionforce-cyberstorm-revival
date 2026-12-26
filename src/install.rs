@@ -1,11 +1,11 @@
-//! The install pipeline (design D4) and the game launch.
+//! The install pipeline and the game launch.
 //!
 //! [`run`] takes a [`Plan`] (where the disc files are, where to install, the player's
 //! choices) through twelve steps, each returning a [`StepReport`] with the hashes of what it
 //! read and wrote:
 //!
-//! 1. **Source**: a disc drive or a folder holding the disc's files (`CSTORM\CSTORM.exe` and
-//!    `ver.txt`).
+//! 1. **Source**: a disc drive or a folder holding the disc's files (`CSTORM\CSTORM.exe`, and
+//!    `ver.txt` when the disc has one; the Extra CD has none).
 //! 2. **Pristine copy** to `<dest>\pristine\`, every file hashed into `manifest.sha256`. Never
 //!    modified afterwards.
 //! 3. **Sierra's 1.1 update**, only when the player ticked it: the update file is fetched
@@ -17,7 +17,7 @@
 //! 5. **Game folder** `<dest>\game\` rebuilt from `pristine\CSTORM\` with the update layer on
 //!    top, keeping every file the game or the launcher wrote there (saved games, `CSTORM.SET`,
 //!    the ripped music); then the nine Cybrid picture sets in `CYBDATA1.RBX` fitted to the
-//!    80 x 80 cell of the battle's bottom bar (design leg 19, the Cybrid ring pictures).
+//!    80 x 80 cell of the battle's bottom bar (the Cybrid ring pictures).
 //! 6. **DLL fix** (the save and load crashes: patch D1, and D2 for pressing Save or Open).
 //! 7. **Audio fix**: the three sound archives' ADPCM sounds decoded to PCM, checked against the
 //!    sizes the community fix produces.
@@ -45,7 +45,7 @@ use crate::logging::{self, Logger};
 use crate::patch::{self, Patch};
 use crate::pe::Pe;
 use crate::settings::{Music, Settings};
-use crate::{cave, fetch, picture, rbx, update, wax};
+use crate::{cave, fetch, modlayer, picture, rbx, update, wax};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
@@ -74,7 +74,7 @@ pub const STEP_NAMES: [&str; 12] = [
 pub const RECORD_FILE: &str = "install.toml";
 /// This launcher's version, recorded in the install record and the logs.
 pub const LAUNCHER_VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Window class of the game's main window (leg 2), used to measure its client size.
+/// Window class of the game's main window (`docs/investigation/leg2-engine.md`), used to measure its client size.
 pub const GAME_WINDOW_CLASS: &str = "CYBRID_GAMEWIND";
 /// The folder offered when the default destination is refused.
 pub const SUGGESTED_DESTINATION: &str = r"C:\Games\CyberStorm";
@@ -89,23 +89,24 @@ pub const UPDATE_FROM: &str = "1.00a-en";
 /// See [`UPDATE_FROM`].
 pub const UPDATE_TO: &str = "1.10a-en";
 /// The default answer of the Install screen's "Add Sierra's official 1.1 update?" question for a
-/// fresh install (on by default since 2026-11-19; leg 8 section 8). Only that question's
+/// fresh install (on by default since 2026-11-19). Only that question's
 /// default: what an install *has* is still `Settings::official_update`, false when absent.
 pub const OFFICIAL_UPDATE_DEFAULT: bool = true;
 /// The hashes of the archives Revival rewrote (the three fixed sound archives, and
 /// `CYBDATA1.RBX` with the fitted Cybrid pictures), inside the install folder, so a rebuild can
 /// keep them instead of making them again.
 pub const AUDIO_RECORD: &str = "audio-fix.sha256";
-/// The archive holding the Cybrid picture sets Revival fits (design leg 19).
+/// The archive holding the Cybrid picture sets Revival fits.
 pub const PICTURE_ARCHIVE: &str = "CYBDATA1.RBX";
 /// The install log, inside the install folder.
 pub const INSTALL_LOG: &str = "install.log";
-/// Vorbis quality for the ripped music (libvorbis scale; 0.6 is about 192 kbit/s, design D7).
+/// Vorbis quality for the ripped music (libvorbis scale; 0.6 is about 192 kbit/s).
 pub const MUSIC_QUALITY: f32 = 0.6;
 /// The files outside `CSTORM\` kept in the pristine copy, and whether each is required.
-/// The DirectPlay DLLs are kept for a later multiplayer leg and installed nowhere.
+/// The DirectPlay DLLs are kept for possible later multiplayer work and installed nowhere.
 pub const PRISTINE_EXTRAS: [(&str, bool); 6] = [
-    ("ver.txt", true),
+    // Not on every disc: the Extra CD ("play on-line with a friend") has none (issue 4).
+    ("ver.txt", false),
     ("ENGLISH/README.WRI", false),
     ("SIERRA.INF", false),
     ("DIRECTX/DPLAY.DLL", false),
@@ -128,15 +129,26 @@ mod embedded {
     /// No DLL was embedded in this build.
     #[cfg(not(winmx_embedded))]
     pub const WINMX: Option<&[u8]> = None;
-    /// The embedded fit-zoom helper (resources/CSFIT.DLL, cfg(csfit_embedded), design leg 14).
+    /// The embedded fit-zoom helper (resources/CSFIT.DLL, cfg(csfit_embedded)).
     #[cfg(csfit_embedded)]
     pub const CSFIT: Option<&[u8]> = Some(include_bytes!("../resources/CSFIT.DLL"));
     /// No helper was embedded in this build.
     #[cfg(not(csfit_embedded))]
     pub const CSFIT: Option<&[u8]> = None;
-    /// The offline help (design leg 20), cfg(help_embedded): mj.Jernigan's help file, Revival's
+    /// The embedded mod loader (resources/injector.dll, cfg(modlayer_embedded)).
+    /// Mod-layer builds only: a build without it installs no mod layer.
+    #[cfg(modlayer_embedded)]
+    pub const MODLAYER: Option<&[u8]> = Some(include_bytes!("../resources/injector.dll"));
+    /// See above.
+    #[cfg(not(modlayer_embedded))]
+    pub const MODLAYER: Option<&[u8]> = None;
+    /// The mods embedded with the loader (resources/mods/), as
+    /// (description TOML, DLL). build.rs lists them only when the loader is embedded too, so a
+    /// build without the mod layer holds no byte of a mod.
+    pub const MODS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/modlayer_mods.rs"));
+    /// The offline help, cfg(help_embedded): mj.Jernigan's help file, Revival's
     /// help opener, the help file's licence, Revival's note, Microsoft's WebView2 loader and its
-    /// licence (leg 20's addendum of 2026-12-09), in the order of [`super::HELP_FILES`].
+    /// licence, in the order of [`super::HELP_FILES`].
     #[cfg(help_embedded)]
     pub const HELP: Option<[&[u8]; 6]> = Some([
         include_bytes!("../resources/help/METALSTO.chm"),
@@ -151,19 +163,21 @@ mod embedded {
     pub const HELP: Option<[&[u8]; 6]> = None;
 }
 use embedded::CSFIT as CSFIT_EMBEDDED;
+use embedded::MODLAYER as MODLAYER_EMBEDDED;
+use embedded::MODS as MODS_EMBEDDED;
 use embedded::HELP as HELP_EMBEDDED;
 
 /// The bundled manual copy's files ([`crate::helpmap::BUNDLED_FILES`], every file of
 /// [`HELP_FILES`]) and their embedded bytes, or none when this build carries no offline help: what
-/// the Game manual button copies into Revival's data folder before any install (design leg 22).
+/// the Game manual button copies into Revival's data folder before any install.
 pub fn bundled_help() -> Option<Vec<(&'static str, &'static [u8])>> {
     let help = HELP_EMBEDDED?;
     Some(HELP_FILES.iter().zip(help).filter(|(n, _)| crate::helpmap::BUNDLED_FILES.contains(n)).map(|(n, b)| (*n, b)).collect())
 }
 
-/// The files step 11 writes into the game's `MANUAL` folder (design leg 20), in the order of the
+/// The files step 11 writes into the game's `MANUAL` folder, in the order of the
 /// embedded bytes: the help file, the help opener (under the name the game runs), the help file's
-/// licence, Revival's note on it, and the WebView2 loader with its licence (leg 20's addendum).
+/// licence, Revival's note on it, and the WebView2 loader with its licence.
 /// The help file's pages are then unpacked into `MANUAL\pages\` ([`crate::helpmap::unpack_pages`]).
 pub const HELP_FILES: [&str; 6] = [
     crate::helpmap::CHM_NAME,
@@ -174,7 +188,7 @@ pub const HELP_FILES: [&str; 6] = [
     crate::helpmap::LOADER_LICENSE_NAME,
 ];
 
-/// Whether this build of Revival carries the offline help (design leg 20).
+/// Whether this build of Revival carries the offline help.
 pub fn has_offline_help() -> bool {
     HELP_EMBEDDED.is_some()
 }
@@ -195,7 +209,7 @@ use embedded::WINMX as WINMX_EMBEDDED;
 pub enum Source {
     /// A CD-ROM drive letter holding the disc.
     Drive(char),
-    /// A folder holding a copy of the disc (at least `CSTORM\CSTORM.exe` and `ver.txt`).
+    /// A folder holding a copy of the disc (at least `CSTORM\CSTORM.exe`).
     Folder(PathBuf),
 }
 
@@ -236,11 +250,11 @@ pub struct Plan {
     pub colour_cycling_fix: bool,
     /// Apply Sierra's official 1.1 update (step 3). Default off.
     pub official_update: bool,
-    /// Cybrids for sale in the Herc Bay (design leg 19, group S). Default off.
+    /// Cybrids for sale in the Herc Bay (group S). Default off.
     pub cybrids_for_sale: bool,
-    /// Cybrid refit (design leg 19, group L). Default off; only with `cybrids_for_sale`.
+    /// Cybrid refit (group L). Default off; only with `cybrids_for_sale`.
     pub cybrid_refit: bool,
-    /// Which manual the help opens (design leg 22). Default offline; carried into `launcher.toml`.
+    /// Which manual the help opens. Default offline; carried into `launcher.toml`.
     pub manual: crate::settings::Manual,
     /// The player's own `CSTORM11.EXE` ("I already have the patch file"), used instead of a download.
     pub update_file: Option<PathBuf>,
@@ -266,7 +280,7 @@ impl Plan {
             install_dir,
             // What gets installed decides the edition; the plan does not choose it.
             edition: _,
-            // Read from old files only, never written (design leg 14, D6).
+            // The 0.1.0 picture scale, no longer used: kept only so old launcher.toml files still load.
             scale: _,
             smooth,
             fullscreen,
@@ -349,9 +363,9 @@ pub struct GameOptions {
     pub music_volume: u32,
     /// P3.
     pub colour_cycling_fix: bool,
-    /// Design leg 19, group S: the Cybrid designs in the shop (cave A and the combined table).
+    /// Group S: the Cybrid designs in the shop (cave A and the combined table).
     pub cybrids_for_sale: bool,
-    /// Design leg 19, group L: cave L in its refit form (only the battery row of a player's Cybrid
+    /// Group L: cave L in its refit form (only the battery row of a player's Cybrid
     /// stays shut) instead of its locked form. Honoured only with `cybrids_for_sale`.
     pub cybrid_refit: bool,
 }
@@ -468,7 +482,7 @@ pub struct RunOutcome {
     pub exit_code: i32,
     /// How long it ran, in whole seconds.
     pub seconds: u64,
-    /// The first non-zero client size of the game window (dynamic test T4's measurement).
+    /// The first non-zero client size of the game window.
     pub client_size: Option<(i32, i32)>,
 }
 
@@ -522,7 +536,7 @@ pub fn check_destination(dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Refuse an install folder that already holds someone else's files (design leg 6, D6.3): a
+/// Refuse an install folder that already holds someone else's files: a
 /// folder that is missing or empty is fine, and so is one that is already a Revival install
 /// (it holds `pristine\manifest.sha256`), which a new install repairs. Anything else could
 /// mix the player's own files with the game's, and Remove could then not tell them apart.
@@ -533,7 +547,7 @@ pub fn check_destination_contents(dest: &Path) -> Result<()> {
     let mut entries = match fs::read_dir(dest) {
         Ok(rd) => rd,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        // Wording approved 2026-11-19.
+        // The folder is there but Windows refuses Revival access to it.
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
             let pick = if same { "Pick another folder.".to_string() } else { format!("Pick another{example}.") };
             return Err(Error::Refused(format!("Revival can't use this folder because Windows won't let it write there. {pick}")));
@@ -552,7 +566,8 @@ pub const GOG_PRODUCT_ID: &str = "2099484877";
 /// What kind of game files a source holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
-    /// The disc, or a folder copy of it: `CSTORM\CSTORM.exe` beside `ver.txt`.
+    /// The disc, or a folder copy of it: `CSTORM\CSTORM.exe`, usually beside `ver.txt` (the
+    /// Extra CD has none, so it is not required; the edition is checked from the file hashes).
     Disc,
     /// The game as GOG installed it: `CSTORM.EXE` and `CWARSDLL.DLL` at the root beside GOG's
     /// `goggame-2099484877.info` or a `MUSIC` folder, with no `CSTORM` folder and no `ver.txt`.
@@ -564,7 +579,7 @@ pub enum SourceKind {
 pub fn check_source(root: &Path) -> Result<SourceKind> {
     let cstorm = find_ci(root, "CSTORM").filter(|p| p.is_dir());
     let ver = find_ci(root, "ver.txt");
-    if cstorm.as_deref().and_then(|c| find_ci(c, "CSTORM.exe")).is_some() && ver.is_some() {
+    if cstorm.as_deref().and_then(|c| find_ci(c, "CSTORM.exe")).is_some() {
         return Ok(SourceKind::Disc);
     }
     let gog_marker = find_ci(root, &format!("goggame-{GOG_PRODUCT_ID}.info")).is_some() || find_ci(root, "MUSIC").is_some_and(|p| p.is_dir());
@@ -572,7 +587,7 @@ pub fn check_source(root: &Path) -> Result<SourceKind> {
         return Ok(SourceKind::GogFolder);
     }
     Err(Error::Unsupported(format!(
-        "{} does not look like the CyberStorm disc or a GOG copy (neither CSTORM\\CSTORM.exe with ver.txt, nor GOG's CSTORM.EXE and CWARSDLL.DLL, were found)",
+        "{} does not look like the CyberStorm disc or a GOG copy (neither CSTORM\\CSTORM.exe, nor GOG's CSTORM.EXE and CWARSDLL.DLL, were found)",
         root.display()
     )))
 }
@@ -601,7 +616,7 @@ pub fn source_fingerprints(source: &Source, kind: SourceKind) -> Option<(String,
     Some((editions::sha256_hex(&read("CSTORM.exe")?), editions::sha256_hex(&read("CWARSDLL.DLL")?)))
 }
 
-/// Identify the edition a source holds, before the install starts (leg 8, 5.1): reads
+/// Identify the edition a source holds, before the install starts: reads
 /// `CSTORM.exe` and `CWARSDLL.DLL` from `<root>\CSTORM\` for a disc or a folder copy of it, and
 /// from `<root>\` for a GOG copy. An edition Revival cannot install is an error in plain words,
 /// so the Install screen refuses it on its first page. The install identifies again at step 4.
@@ -626,7 +641,7 @@ pub fn identify_source(source: &Source, kind: SourceKind) -> Result<Edition> {
     }
 }
 
-/// Refuse an install folder that is the source folder or inside it (design leg 7, 3.1): the
+/// Refuse an install folder that is the source folder or inside it: the
 /// source is only ever read, and Remove must never reach into it.
 pub fn check_not_inside_source(dest: &Path, source_root: &Path) -> Result<()> {
     let norm = |p: &Path| {
@@ -642,7 +657,7 @@ pub fn check_not_inside_source(dest: &Path, source_root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Whether a file of a GOG copy is left out of the pristine copy (design leg 7, 3.2): GOG's own
+/// Whether a file of a GOG copy is left out of the pristine copy: GOG's own
 /// bookkeeping, uninstaller, redistributables and installer leftovers, and a player's saved games
 /// at the root. A deny-list, so a file a later GOG build adds is still copied. `rel` is relative
 /// to the GOG folder, `\`-separated.
@@ -710,7 +725,7 @@ pub fn gog_installed_folder() -> Option<PathBuf> {
 
 /// Whether a CSTORM.exe patch is applied for `o`: P1 always, P3 with the colour-cycling fix,
 /// P5 with ripped music, P5OFF (GOG only) with music off; any other patch when it is not marked
-/// optional; G3 (GOG only, design leg 20's addendum) exactly when this build carries the offline
+/// optional; G3 (GOG only, added 2026-12-09) exactly when this build carries the offline
 /// help ([`has_offline_help`], the condition of install step 11).
 pub fn exe_patch_selected(p: &Patch, o: &GameOptions) -> bool {
     exe_patch_selected_with(p, o, has_offline_help())
@@ -1127,12 +1142,12 @@ pub fn run(plan: &Plan, progress: &mut dyn FnMut(Progress)) -> Result<Outcome> {
         // P5 points the game at WINMX.dll, so the game would not start without it: check first.
         winmx_bytes()?;
     }
-    // The rebuilt executable imports CSFIT.DLL (design leg 14), so it is checked first too.
+    // The rebuilt executable imports CSFIT.DLL, so it is checked first too.
     csfit_bytes()?;
     let made = crate::created::missing_ancestors(&plan.dest);
     fs::create_dir_all(&plan.dest).map_err(|e| Error::io(format!("creating {}", plan.dest.display()), e))?;
     let mut ctx = Ctx::new(&plan.dest, progress, plan.cancel.clone());
-    // Note the folders just created (design leg 6, D6.2) at once, so Remove can take them away
+    // Note the folders just created at once, so Remove can take them away
     // even if a later step fails.
     if !made.is_empty() {
         if let Some(path) = crate::created::record_path() {
@@ -1251,7 +1266,7 @@ pub fn rebuild_game(settings: &Settings, progress: &mut dyn FnMut(Progress)) -> 
 
 /// After a rebuild, rewrite the install record with this launcher's version when the record
 /// names this install folder, so the game folder is known to be built by the running Revival
-/// (design leg 12, D8: a newer Revival rebuilds an install made by an older one). A record
+/// (so a newer Revival rebuilds an install made by an older one). A record
 /// naming another folder, or none at all, is left alone.
 fn stamp_record(dest: &Path, edition: &str) -> Result<()> {
     let Some(path) = record_path() else { return Ok(()) };
@@ -1275,6 +1290,8 @@ fn step_source(ctx: &mut Ctx, source: &Source, root: &Path) -> Result<(StepRepor
     if let Some(v) = find_ci(root, "ver.txt") {
         let text = String::from_utf8_lossy(&read_file(&v)?).split_whitespace().collect::<Vec<_>>().join(" ");
         r.notes.push(format!("ver.txt: {text}"));
+    } else if kind == SourceKind::Disc {
+        r.notes.push("no ver.txt on this disc (the Extra CD has none); the edition is checked from the game files".to_string());
     }
     Ok((ctx.finish(r), kind))
 }
@@ -1468,7 +1485,7 @@ pub fn download_detail(done: u64) -> String {
     format!("Downloading Sierra's update: {:.1} of {:.1} MB", mb(done), mb(update::UPDATE_SIZE))
 }
 
-/// Step 3: Sierra's official 1.1 update (design leg 7, sections 2.2 to 2.4). Only a failure to
+/// Step 3: Sierra's official 1.1 update. Only a failure to
 /// write Revival's own files or a cancel stops the install; anything wrong with the update
 /// itself leaves the 1.00 game and is reported as [`UpdateResult::Failed`].
 fn step_update(ctx: &mut Ctx, plan: &Plan) -> Result<(StepReport, UpdateResult)> {
@@ -1691,7 +1708,7 @@ fn audio_record(dest: &Path) -> BTreeMap<String, String> {
 /// Step 5: rebuild `game\` from `pristine\CSTORM\` with the update layer on top. Files the pristine copy also holds are
 /// replaced, except an archive whose hash equals its recorded output in `audio-fix.sha256` (it
 /// is kept, so the fix need not run again). Every other file is kept and named in the notes:
-/// which files the game writes for saved games is not recorded in the investigation, so
+/// which files the game writes for saved games is not known, so
 /// nothing the game may have written is ever deleted. Then the Cybrid pictures are fitted
 /// ([`fit_pictures`]).
 fn step_game_folder(ctx: &mut Ctx, e: &Edition) -> Result<StepReport> {
@@ -1782,7 +1799,7 @@ fn step_game_folder(ctx: &mut Ctx, e: &Edition) -> Result<StepReport> {
 }
 
 /// Part of step 5: the nine Cybrid picture sets in the game folder's `CYBDATA1.RBX` fitted to the
-/// 80 x 80 cell (design leg 19, the Cybrid ring pictures; [`picture::fit_cybdata1`]), made from
+/// 80 x 80 cell (the Cybrid ring pictures; [`picture::fit_cybdata1`]), made from
 /// the edition's final archive (the update layer's when Sierra's update is applied, else the
 /// disc's or GOG's), which is never changed. Always applied, whatever the Cybrid choices say. A
 /// game-folder archive already equal to the edition's pinned fitted archive is skipped;
@@ -1889,7 +1906,7 @@ fn step_audio(ctx: &mut Ctx, e: &Edition) -> Result<StepReport> {
 /// Step 8: CSTORM.exe rebuilt from the pristine copy: the edition's table (P1; P3 with the
 /// colour-cycling fix; P5 with ripped music), relocations neutralised, then the picture-fit
 /// cave and the import of `CSFIT.DLL` (sharp or smoothed by `opts.smooth`), and `CSFIT.DLL`
-/// itself written beside the game, on every rebuild (design leg 14, D5 and D6).
+/// itself written beside the game, on every rebuild.
 fn step_exe(ctx: &mut Ctx, e: &Edition, opts: &GameOptions) -> Result<StepReport> {
     let mut r = ctx.begin(8)?;
     let src = ctx.effective("CSTORM.exe").ok_or_else(|| Error::Unsupported("CSTORM.exe is missing".into()))?;
@@ -1908,10 +1925,122 @@ fn step_exe(ctx: &mut Ctx, e: &Edition, opts: &GameOptions) -> Result<StepReport
     let (dll, from) = csfit_bytes()?;
     write_file(&ctx.game.join(cave::DLL_NAME), &dll)?;
     r.notes.push(format!("{} {from}", cave::DLL_NAME));
+    // The mod layer, last, so its record holds the hash of the finished program.
+    let loader = modlayer_bytes()?;
+    if loader.is_some() {
+        modlayer::add_loader(&mut bytes)?;
+    }
     write_file(&ctx.game.join("CSTORM.exe"), &bytes)?;
-    r.hashes_after.push(("CSTORM.exe".into(), editions::sha256_hex(&bytes)));
+    let exe_hash = editions::sha256_hex(&bytes);
+    r.hashes_after.push(("CSTORM.exe".into(), exe_hash.clone()));
     r.hashes_after.push((cave::DLL_NAME.into(), editions::sha256_hex(&dll)));
+    let mods = if loader.is_some() { modlayer_mods()? } else { Vec::new() };
+    let (notes, hashes) = write_mod_layer(&ctx.game, &e.id, &exe_hash, loader.as_ref().map(|(b, from)| (b.as_slice(), *from)), &mods)?;
+    r.notes.extend(notes);
+    r.hashes_after.extend(hashes);
     Ok(ctx.finish(r))
+}
+
+/// The mod loader's bytes, when this build of Revival carries the mod layer:
+/// embedded when it was built with `resources/injector.dll` (tools/build-modlayer.sh puts it
+/// there). A build without it has no mod layer and returns `None`; unlike [`csfit_bytes`] it
+/// never looks beside the launcher, so a file dropped there can never be installed as the loader.
+/// Host tests only (never the Windows launcher): the file `CYBERSTORM_MODLAYER` names, so the
+/// real-game tests can build a game with the loader.
+pub fn modlayer_bytes() -> Result<Option<(Vec<u8>, &'static str)>> {
+    if let Some(b) = MODLAYER_EMBEDDED {
+        return Ok(Some((b.to_vec(), "built into Revival")));
+    }
+    #[cfg(not(windows))]
+    if let Some(p) = std::env::var_os("CYBERSTORM_MODLAYER") {
+        let b = read_file(Path::new(&p))?;
+        if !b.starts_with(b"MZ") {
+            return Err(Error::Format(format!("{} is not a Windows DLL", Path::new(&p).display())));
+        }
+        return Ok(Some((b, "read from the file CYBERSTORM_MODLAYER names (a test build)")));
+    }
+    Ok(None)
+}
+
+/// The mods this build installs with the loader: each embedded
+/// description, read and checked, with its DLL. Empty in a build without the mod layer.
+pub fn modlayer_mods() -> Result<Vec<(modlayer::Description, Vec<u8>)>> {
+    MODS_EMBEDDED
+        .iter()
+        .map(|(text, dll)| {
+            let d = modlayer::Description::parse(text)?;
+            if !dll.starts_with(b"MZ") {
+                return Err(Error::Format(format!("the mod {} built into Revival is not a Windows DLL", d.name)));
+            }
+            Ok((d, dll.to_vec()))
+        })
+        .collect()
+}
+
+/// The mod layer's files in `game` after step 8 wrote the program whose SHA-256 is `exe_hash`
+/// (the mod layer). With a loader (its bytes and where they came from): `injector.dll`, each mod
+/// as `mods\<name>.dll`, and Revival's record naming the edition, the program's hash and each
+/// mod with its DLL's hash, in the order given. Without one: the loader and the record are taken
+/// away. Either way a mod DLL the previous record named and the new one does not is deleted; any
+/// other file in `mods\` is the player's and is kept, and `settings.toml` is never touched.
+/// Returns the step's notes and the hashes of what it wrote.
+pub fn write_mod_layer(
+    game: &Path,
+    edition: &str,
+    exe_hash: &str,
+    loader: Option<(&[u8], &str)>,
+    mods: &[(modlayer::Description, Vec<u8>)],
+) -> Result<(Vec<String>, Vec<(String, String)>)> {
+    let (mut notes, mut hashes) = (Vec::new(), Vec::new());
+    let mods_dir = game.join(modlayer::MODS_DIR);
+    let record_path = mods_dir.join(modlayer::RECORD_FILE);
+    let before = fs::read_to_string(&record_path).map(|t| modlayer::record_mods(&t)).unwrap_or_default();
+    let mut installed: Vec<modlayer::InstalledMod> = Vec::new();
+    if let Some((loader, from)) = loader {
+        // Every name is checked before anything is written (record_text checks it again).
+        for (d, _) in mods {
+            if !modlayer::is_mod_name(&d.name) || installed.iter().any(|m| m.name == d.name) {
+                return Err(Error::Format(format!("{:?} cannot be installed as a mod", d.name)));
+            }
+            installed.push(modlayer::InstalledMod { name: d.name.clone(), sha256: String::new() });
+        }
+        write_file(&game.join(modlayer::LOADER_DLL), loader)?;
+        fs::create_dir_all(&mods_dir).map_err(|err| Error::io(format!("creating {}", mods_dir.display()), err))?;
+        for ((d, dll), m) in mods.iter().zip(installed.iter_mut()) {
+            write_file(&mods_dir.join(format!("{}.dll", d.name)), dll)?;
+            m.sha256 = editions::sha256_hex(dll);
+            hashes.push((format!("{}\\{}.dll", modlayer::MODS_DIR, d.name), m.sha256.clone()));
+        }
+        let record = modlayer::record_text(edition, exe_hash, &installed)?;
+        write_file(&record_path, record.as_bytes())?;
+        let list = if installed.is_empty() { "no mods installed".to_string() } else { format!("mods installed: {}", installed.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        notes.push(format!(
+            "mod layer: {} {from}; imported in section {}, stack reserve {} KB; {list}",
+            modlayer::LOADER_DLL,
+            modlayer::SECTION_NAME,
+            modlayer::STACK_RESERVE / 1024
+        ));
+        hashes.insert(0, (modlayer::LOADER_DLL.into(), editions::sha256_hex(loader)));
+    } else {
+        // This build has no mod layer: the program does not import the loader, so a loader and
+        // record left by a build that had one are taken away (never a mod's settings).
+        for stale in [game.join(modlayer::LOADER_DLL), record_path.clone()] {
+            if stale.is_file() && fs::remove_file(&stale).is_ok() {
+                notes.push(format!("took away {} (this Revival has no mod layer)", stale.display()));
+            }
+        }
+    }
+    // A mod Revival installed before and does not install now: its DLL goes.
+    for name in before.iter().filter(|n| !installed.iter().any(|m| m.name == **n)) {
+        let stale = mods_dir.join(format!("{name}.dll"));
+        if stale.is_file() && fs::remove_file(&stale).is_ok() {
+            notes.push(format!("took away the mod {name} (this Revival no longer installs it)"));
+        }
+    }
+    if loader.is_none() {
+        let _ = fs::remove_dir(&mods_dir);
+    }
+    Ok((notes, hashes))
 }
 
 /// CSFIT.DLL's bytes: embedded in the launcher when it was built with `resources/CSFIT.DLL`
@@ -2131,12 +2260,15 @@ fn step_settings_file(ctx: &mut Ctx, opts: &GameOptions) -> Result<StepReport> {
 
 /// Step 11: the help files. `game\MANUAL\` first matches `pristine\CSTORM\MANUAL\` (step 5
 /// copied it; any file missing or of a different size is copied again; GOG has none, so the
-/// folder is created). Then, when this build carries the offline help (design leg 20): a 16-bit
+/// folder is created). Then, when this build carries the offline help: a 16-bit
 /// `MVIEWER2.EXE` there (the disc's viewer, which Windows 10 and 11 cannot run) is renamed
 /// `MVIEWER2.EXE.orig`, unless that name already exists (a rebuild: step 5 put the disc's
 /// viewer back, and it is simply replaced); the [`HELP_FILES`] are written, Revival's help
 /// opener under the name the game runs; and any `Zone.Identifier` mark on the help file is
-/// deleted, so Windows cannot show it as a downloaded file with blank pages (leg 20a 5). The
+/// deleted, so Windows cannot show it as a downloaded file with blank pages. The names of the
+/// game's help topics are read from the game folder's `CYBDATA1.RBX` into
+/// [`crate::helpmap::TOPICS_NAME`] beside the opener (when they cannot be read, the step says so
+/// and every help call opens the contents page). The
 /// help file's and the opener's hashes go into the step's report, so the install log records them.
 fn step_help(ctx: &mut Ctx) -> Result<StepReport> {
     let mut r = ctx.begin(11)?;
@@ -2196,8 +2328,22 @@ fn step_help(ctx: &mut Ctx) -> Result<StepReport> {
             clear_zone_mark(&path, &mut r);
         }
     }
+    // The names of the game's help topics, read from the player's own CYBDATA1.RBX (Revival keeps
+    // none), so the opener can turn the name the game sends into a page.
+    let topics = find_ci(&ctx.game, "CYBDATA1.RBX")
+        .ok_or_else(|| "the game folder has no CYBDATA1.RBX".to_string())
+        .and_then(|a| fs::read(&a).map_err(|e| format!("{} could not be read: {e}", a.display())))
+        .and_then(|b| crate::helpmap::help_links_from_archive(&b));
+    match topics {
+        Ok(links) => {
+            let path = find_ci(&dst, crate::helpmap::TOPICS_NAME).unwrap_or_else(|| dst.join(crate::helpmap::TOPICS_NAME));
+            write_file(&path, crate::helpmap::format_topics(&links).as_bytes())?;
+            r.notes.push(format!("{} help topics read from the game's CYBDATA1.RBX into MANUAL\\{}", links.len(), crate::helpmap::TOPICS_NAME));
+        }
+        Err(e) => r.notes.push(format!("the game's help topics could not be read ({e}); every help call opens the contents page")),
+    }
     // The pages for Revival's own manual window, unpacked from the help file just written; a
-    // rebuild rewrites only pages that differ (leg 20's addendum of 2026-12-09).
+    // rebuild rewrites only pages that differ.
     let chm = find_ci(&dst, crate::helpmap::CHM_NAME).unwrap_or_else(|| dst.join(crate::helpmap::CHM_NAME));
     let pages = dst.join(crate::helpmap::PAGES_DIR);
     let (written, total) = crate::helpmap::unpack_pages(&chm, &pages).map_err(Error::Format)?;

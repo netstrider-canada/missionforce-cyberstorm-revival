@@ -4,10 +4,10 @@
 //! picture is then drawn as large as the screen or window allows with nothing cut off, black
 //! bars where the shapes differ, and in a window it follows the window as it is resized.
 //!
-//! The normative design is `docs/investigation/leg14-fit-zoom.md` (section "Design", D1 to D9);
-//! it supersedes legs 5 and 11 for caves A, B, C, E1, E2, V1 and V2. Cave H is leg 5's (section
-//! 5), patch P8 (the mouse mapping, exact for any ratio and origin) leg 11's; leg 2
-//! (`leg2-engine.md`) documents the sizing function and the globals. The game's own stretch
+//! Caves A, B, C, E1, E2, V1 and V2 size, place and draw the fitted picture; cave H and
+//! patch P8 map the mouse from the window to the game's picture, exact for any ratio and
+//! origin; `docs/investigation/leg2-engine.md` documents
+//! the sizing function and the globals. The game's own stretch
 //! modes are unreachable (its draw-mode variable is never written), so the scaling is done in
 //! the DLL:
 //!
@@ -26,7 +26,7 @@
 //!
 //! The DLL's six functions are imported through a second added section, `.lnci`, built by
 //! [`Pe::add_import`]. The cave section `.lnch` is read + execute only; nothing in it is written
-//! at run time. At offset 0x100 it holds a read-only table (D4) the DLL reads: a magic, the
+//! at run time. At offset 0x100 it holds a read-only table the DLL reads: a magic, the
 //! smoothed-look flag, and the addresses of the game variables it uses. The launcher writes the
 //! table when it rebuilds the executable.
 //!
@@ -42,7 +42,7 @@ use crate::pe::{Pe, IMPORT_SECTION_NAME, SECTION_CODE_EXEC_READ};
 
 /// Where one edition of the game keeps the numbers and functions the caves use (absolute
 /// addresses), and its nine sites. Read from the `[engine]` table and `[[site]]` entries of the
-/// edition's executable patch file (design leg 7, section 2.1), so the same caves serve 1.00,
+/// edition's executable patch file, so the same caves serve 1.00,
 /// 1.10 and GOG. [`EngineMap::v100`] is the 1.00 map as constants, the oracle the 1.00 table is
 /// tested against.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -106,7 +106,7 @@ pub struct CodeEntry {
     pub original: String,
 }
 
-/// The `[cybrid]` map of an executable patch table, as written (design leg 19). Turned into a
+/// The `[cybrid]` map of an executable patch table, as written. Turned into a
 /// checked [`Cybrid`] by [`Cybrid::from_entry`].
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct CybridEntry {
@@ -142,16 +142,16 @@ pub struct CybridEntry {
     pub chassis_base: u32,
 }
 
-/// Records in the game's player design table (design leg 19, S1).
+/// Records in the game's player design table (the start of S1, the combined design table).
 pub const PLAYER_RECORDS: usize = 23;
-/// Size of one design record, player and enemy alike (leg 19d c.2).
+/// Size of one design record, player and enemy alike.
 pub const RECORD_LEN: usize = 0x2f;
 /// Offset in the section of cave K (the defeat record): right after the picture-fit part, so the
 /// picture-fit caves and the CSF1 table at 0x100 do not move.
 pub const CAVE_K_OFF: usize = SECTION_LEN;
 /// Offset of cave A (the shop's availability test), present with `cybrids_for_sale` only.
 pub const CAVE_A_OFF: usize = 0x180;
-/// Offset of the combined design table (S1), present with `cybrids_for_sale` only.
+/// Offset of S1, the combined design table, present with `cybrids_for_sale` only.
 pub const DESIGN_TABLE_OFF: usize = 0x200;
 /// First and last item of the Cybrid chassis bits (slot 0 starts at 151; chassis 9 to 17).
 pub const CHASSIS_ITEMS: (u32, u32) = (160, 168);
@@ -159,9 +159,9 @@ pub const CHASSIS_ITEMS: (u32, u32) = (160, 168);
 pub const BATTERY_ITEMS: (u32, u32) = (426, 433);
 /// A chassis item minus this is its defeat record item (chassis - 8: items 1 to 9).
 pub const DEFEAT_ITEM_OFFSET: u32 = 159;
-/// Site L's original bytes, every edition: `mov [ebx+0x3e3],eax` (leg 19d d.2).
+/// Site L's original bytes, every edition: `mov [ebx+0x3e3],eax`.
 pub const LOCK_SITE_ORIGINAL: [u8; 6] = [0x89, 0x83, 0xe3, 0x03, 0x00, 0x00];
-/// The battery slot of a Herc (its parts start at item 401; leg 19d d.4, the game's slot table at
+/// The battery slot of a Herc (its parts start at item 401; the game's slot table at
 /// 1.00 `0048d6f8`).
 pub const BATTERY_SLOT: u8 = 6;
 /// The size of one Herc record in the upgrade screen's copy of the career state.
@@ -170,7 +170,7 @@ pub const HERC_RECORD_LEN: u32 = 0x10b;
 /// page, so the import slots, and with them the picture-fit caves' bytes, never move.
 pub const SECTION_MAX: usize = 0x1000;
 
-/// The checked Cybrid map of one edition (design leg 19, sections K and S).
+/// The checked Cybrid map of one edition (caves K and A, group S).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cybrid {
     pub gs: u32,
@@ -184,9 +184,9 @@ pub struct Cybrid {
     /// Site Y6: the kill site's 12 bytes.
     pub kill: Site,
     pub kill_resume: u32,
-    /// S3: the shop builder's two availability-test calls.
+    /// S3, the shop calls: the shop builder's two availability-test calls.
     pub shop_calls: Vec<Site>,
-    /// S2: the ten instructions naming the player table.
+    /// S2, the table references: the ten instructions naming the player table.
     pub table_refs: Vec<Site>,
     /// Group L's site: `mov [ebx+0x3e3],eax` (6 bytes), the row being stored by the routine that
     /// opens Available Components.
@@ -327,7 +327,7 @@ pub fn design_table(player: &[u8], enemy: &[u8], cybrid_records: usize) -> Resul
 /// An edition's engine addresses and its nine sites.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineMap {
-    /// The Cybrid map (design leg 19): caves K and A, the combined table and their sites.
+    /// The Cybrid map: caves K and A, the combined table and their sites.
     pub cybrid: Cybrid,
     pub engine: Engine,
     /// Site A: the full-client branch of the sizing function (43 bytes).
@@ -354,7 +354,7 @@ pub struct EngineMap {
 pub const SITE_A_LEN: usize = 43;
 
 impl EngineMap {
-    /// The English v1.00 map (leg 2 and leg 5), as constants.
+    /// The English v1.00 map (`docs/investigation/leg2-engine.md`), as constants.
     pub fn v100() -> EngineMap {
         let site = |name: &str, va: u32, original: &[u8]| Site { name: name.into(), va, original: original.to_vec() };
         let refs: [(u32, &[u8]); 10] = [
@@ -549,9 +549,9 @@ impl EngineMap {
 
 /// Name of the added code section.
 pub const SECTION_NAME: &str = ".lnch";
-/// Offset of the table within the section; the caves are padded with int3 up to it (D4).
+/// Offset of the table within the section; the caves are padded with int3 up to it.
 pub const TABLE_OFF: usize = 0x100;
-/// The picture-fit part's length: its caves and the table (0x40 bytes) (D4). Design leg 19's
+/// The picture-fit part's length: its caves and the table (0x40 bytes). The Cybrid
 /// caves and table follow it, from [`CAVE_K_OFF`]; the picture-fit part never moves.
 pub const SECTION_LEN: usize = 0x140;
 /// The table's magic, `CSF1`.
@@ -560,7 +560,7 @@ pub const TABLE_MAGIC: &[u8; 4] = b"CSF1";
 pub const FLAG_SMOOTH: u32 = 1;
 /// The helper DLL the rebuilt executable imports.
 pub const DLL_NAME: &str = "CSFIT.DLL";
-/// The DLL's functions the caves and sites call, in import order (D5).
+/// The DLL's functions the caves and sites call, in import order.
 pub const IMPORTS: [&str; 6] = ["fit_size", "fit_place", "fit_blit", "fit_scale_x", "fit_scale_y", "fit_movie"];
 
 /// The absolute addresses of the six import slots in `.lnci`, one per [`IMPORTS`] name: a
@@ -660,7 +660,7 @@ impl Asm {
     }
 }
 
-/// The table at [`TABLE_OFF`] (D4): magic, flags (bit 0: smoothed), then the absolute addresses
+/// The table at [`TABLE_OFF`]: magic, flags (bit 0: smoothed), then the absolute addresses
 /// of client_w, client_h, hint_h, full_client, buf_w, buf_h, draw_x, draw_y, draw_w, draw_h,
 /// scaled, the blitter pointer and mciSendStringA's import slot, then a zero. 0x40 bytes.
 pub fn table_bytes(smooth: bool, e: &Engine) -> [u8; 0x40] {
@@ -747,8 +747,8 @@ pub fn assemble(smooth: bool, cave_va: u32, e: &Engine, s: &Slots) -> (Vec<u8>, 
     (code, Layout { cave_a, cave_b, cave_e1, cave_e2, cave_h, table: TABLE_OFF })
 }
 
-/// The Cybrid part of the section (design leg 19), placed at `cave_va + CAVE_K_OFF`: cave K, and
-/// with `design_table` (the S1 table, `cybrids_for_sale` on) cave A at [`CAVE_A_OFF`] and the
+/// The Cybrid part of the section, placed at `cave_va + CAVE_K_OFF`: cave K, and
+/// with `design_table` (S1, the combined design table, `cybrids_for_sale` on) cave A at [`CAVE_A_OFF`] and the
 /// table at [`DESIGN_TABLE_OFF`], int3 between them. Without it the part ends at
 /// [`CAVE_A_OFF`]. Deterministic. The bytes follow the picture-fit part, which is unchanged.
 ///
@@ -756,7 +756,7 @@ pub fn assemble(smooth: bool, cave_va: u32, e: &Engine, s: &Slots) -> (Vec<u8>, 
 /// when the dead unit is the computer's, `set(gs, chassis - 8, 1)`; then, in every case, the
 /// message the site showed (`push 0xa; push 0x1a2; call message; add esp,8`) and `ret`.
 ///
-/// Cave A (S3; `int cave_a(gs, item)`, cdecl, the shop builder's test): items 426 to 433 (the
+/// Cave A (called from S3, the shop calls; `int cave_a(gs, item)`, cdecl, the shop builder's test): items 426 to 433 (the
 /// Cybrid batteries) give 1; items 160 to 168 (the Cybrid chassis) give `test(gs, item) &&
 /// test(gs, item - 159)` (the bit the rank grants and the defeat record of that kind); any other
 /// item gives `test(gs, item)`, through a tail jump with the stack untouched.
@@ -838,7 +838,7 @@ pub fn cave_l_off(design_len: Option<usize>) -> usize {
     }
 }
 
-/// Cave L, the parts lock (design leg 19, group L), placed at absolute `va`. Site L, the store
+/// Cave L, the parts lock (group L), placed at absolute `va`. Site L, the store
 /// `mov [ebx+0x3e3],eax` in the routine that opens Available Components on the Herc upgrade
 /// screen, calls it with EBX = the screen and EAX = the clicked row (0 to 22). It reads the
 /// Herc's chassis byte (`[ebx+0x3dc]` is the Herc's index, its chassis byte is at
@@ -893,7 +893,7 @@ pub fn site_kill_bytes(c: &Cybrid, cave_k_va: u32) -> Vec<u8> {
     b
 }
 
-/// The replacement bytes for one S2 table reference: the instruction with its player-table
+/// The replacement bytes for one S2 table reference (an instruction naming the player table): the instruction with its player-table
 /// operand replaced by `table_va`.
 pub fn table_ref_bytes(s: &Site, player_table: u32, table_va: u32) -> Vec<u8> {
     let mut b = s.original.clone();
@@ -949,9 +949,9 @@ fn site_bytes<'m>(m: &'m EngineMap, l: &Layout, cave_va: u32, s: &Slots) -> [(&'
 /// and its six functions) to `bytes` (the whole executable, its fixed patches already applied)
 /// and redirect all nine sites of the edition `m` describes, after checking every original byte
 /// first (a failure leaves the file untouched). `smooth` sets the table's smoothed-look flag.
-/// Also neutralises relocation entries inside the sites (D5).
+/// Also neutralises relocation entries inside the sites.
 ///
-/// Design leg 19: the section then holds cave K at [`CAVE_K_OFF`] and site Y6 calls it, always.
+/// Cybrids: the section then holds cave K at [`CAVE_K_OFF`] and site Y6 calls it, always.
 /// With `cybrids_for_sale` it also holds cave A and the combined design table, built here from
 /// this file's own two design tables ([`design_table`], refused on a wrong count), the shop
 /// builder's two test calls call cave A, and the ten player-table references name the combined
@@ -962,7 +962,7 @@ fn site_bytes<'m>(m: &'m EngineMap, l: &Layout, cave_va: u32, s: &Slots) -> [(&'
 /// with `cybrids_for_sale`) its refit form. Nothing before cave L moves, and the section never
 /// grows past [`SECTION_MAX`], so the import slots stay where they were.
 pub fn apply(bytes: &mut Vec<u8>, smooth: bool, cybrids_for_sale: bool, cybrid_refit: bool, m: &EngineMap) -> Result<()> {
-    // The refit form needs the shop (design leg 19: off/on is built as off/off).
+    // The refit form needs the shop (off/on is built as off/off).
     let refit = cybrid_refit && cybrids_for_sale;
     let pe = Pe::parse(bytes)?;
     if pe.sections.iter().any(|s| s.name == SECTION_NAME || s.name == IMPORT_SECTION_NAME) {
@@ -1194,7 +1194,7 @@ mod tests {
         // int3 from the end of cave H up to the table.
         assert!(code[l.cave_h + 10..TABLE_OFF].iter().all(|&x| x == 0xcc));
         assert_eq!(l.table, 0x100);
-        // Each slot is called (or jumped through) exactly where the design says, nowhere else.
+        // Each slot is called (or jumped through) exactly once, at its own site, nowhere else.
         let uses = |slot: u32| code[..TABLE_OFF].windows(4).filter(|w| *w == &slot.to_le_bytes()[..]).count();
         assert_eq!([uses(s.fit_size), uses(s.fit_place), uses(s.fit_scale_x), uses(s.fit_scale_y)], [1, 1, 1, 1]);
         assert_eq!([uses(s.fit_blit), uses(s.fit_movie)], [0, 0], "C, V1 and V2 call their slots directly");
@@ -1205,7 +1205,7 @@ mod tests {
         assert_eq!(diff, vec![TABLE_OFF + 4]);
     }
 
-    /// The table's layout is D4's, field by field.
+    /// The table's layout, field by field.
     #[test]
     fn the_table_is_the_designed_layout() {
         let e = EngineMap::v100().engine;
@@ -1265,7 +1265,7 @@ mod tests {
         (p, e)
     }
 
-    /// S1: 23 player records as they are, then the Cybrid records in order with +0x04..+0x17
+    /// S1, the combined design table: 23 player records as they are, then the Cybrid records in order with +0x04..+0x17
     /// zeroed and everything else kept, then one zero record; refused on any other count or a
     /// table with no end.
     #[test]
@@ -1367,7 +1367,7 @@ mod tests {
         assert_eq!(call_target(&s, c.kill.va, 0), k_va);
         assert_eq!((s[5], c.kill.va + 7 + s[6] as u32), (0xeb, c.kill_resume));
         assert!(s[7..].iter().all(|&b| b == 0x90));
-        // S2: only the four operand bytes change, to the table's address; the battle template
+        // S2, the table references: only the four operand bytes change, to the table's address; the battle template
         // read is not among the references.
         for r in &c.table_refs {
             let n = table_ref_bytes(r, c.player_table, 0x0060_0200);
@@ -1377,7 +1377,7 @@ mod tests {
         assert!(!c.table_refs.iter().any(|r| r.va == 0x00465a97));
     }
 
-    /// Cave L, both forms, byte for byte (leg 19d d.2's experiment, plus the battery-row test of
+    /// Cave L, both forms, byte for byte (the locked form as tested in the game, plus the battery-row test of
     /// the refit form), where each jump lands, and site L's call.
     #[test]
     fn cave_l_is_the_documented_instructions() {
@@ -1393,7 +1393,7 @@ mod tests {
         let normal = [0x89, 0x83, 0xe3, 0x03, 0x00, 0x00, 0xc3]; // mov [ebx+0x3e3],eax; ret
         let locked = assemble_cave_l(0x0051e180, c, false);
         assert_eq!(locked, [&head[..], &[0x77, 0x05], &refuse, &normal].concat());
-        assert_eq!(locked.len(), 39, "the 39 bytes of leg 19d d.2's experiment");
+        assert_eq!(locked.len(), 39, "the locked form is 39 bytes");
         let refit = assemble_cave_l(0x0051e180, c, true);
         let slot = [&[0x8b, 0x93, 0xcc, 0x03, 0x00, 0x00][..], &[0x8d, 0x0c, 0x40], &[0x83, 0x3c, 0x8a, 0x06]].concat(); // the row's slot
         assert_eq!(refit, [&head[..], &[0x77, 0x14], &slot, &[0x75, 0x05], &refuse, &normal].concat());

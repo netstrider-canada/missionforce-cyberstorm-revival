@@ -1,11 +1,11 @@
 //! A minimal reader for the game's 32-bit executable files (the Portable Executable format),
 //! enough to map an address in the running program to its byte in the file, to add a small
-//! section at the end of the file, to add one DLL to the file's import table (design leg 14,
-//! D5), and to neutralise relocation entries inside a range.
+//! section at the end of the file, to add one DLL to the file's import table,
+//! and to neutralise relocation entries inside a range.
 //!
 //! This exists because the launcher repairs the player's own 1996 game files for Windows 10
-//! and 11 (see `patches/*.toml`): every change is a few bytes at an address the investigation
-//! documented, applied only after the original bytes at that address have been checked.
+//! and 11 (see `patches/*.toml`): every change is a few bytes at an address read from the game's
+//! code, applied only after the original bytes at that address have been checked.
 //! The reader handles the quirks of the game's Watcom-built files: section names such as
 //! BEGTEXT and DGROUP, VirtualSize fields that are zero (so the extent of a section is the
 //! larger of VirtualSize and SizeOfRawData), and a DLL whose preferred base is 0x10000000.
@@ -217,7 +217,7 @@ impl Pe {
     }
 
     /// The relative virtual address a section will get when sections holding `sizes` bytes are
-    /// appended before it, in order (design leg 14, D5: `.lnci`'s address is needed before
+    /// appended before it, in order (`.lnci`'s address is needed before
     /// `.lnch` exists). Each appended section's extent is the larger of its data length and its
     /// file-aligned raw size, as [`Section::extent`] reads it back.
     pub fn section_rva_after(&self, sizes: &[u32]) -> u32 {
@@ -264,7 +264,7 @@ impl Pe {
         Ok((0..names.len()).map(|i| pe.image_base + section_rva + (l.iat + 4 * i) as u32).collect())
     }
 
-    /// Add DLL `dll` with the functions `names` to the file's imports (design leg 14, D5; the
+    /// Add DLL `dll` with the functions `names` to the file's imports (the
     /// same rewrite Microsoft's Detours does to add a DLL to a program). Appends a section
     /// `.lnci` (initialised data, read + write) holding, in order: a copy of every existing
     /// import descriptor, one new descriptor for `dll`, a null descriptor; the new descriptor's
@@ -275,9 +275,18 @@ impl Pe {
     /// import still resolves into its old slots. Returns the absolute virtual address of each
     /// new address-table slot, in `names` order. Refuses a file that already has `.lnci`.
     pub fn add_import(bytes: &mut Vec<u8>, dll: &str, names: &[&str]) -> Result<Vec<u32>> {
+        Pe::add_import_in(bytes, IMPORT_SECTION_NAME, dll, names)
+    }
+
+    /// [`Pe::add_import`] with the new section's name given, so a second DLL can be added after
+    /// the first (the mod layer's loader after `CSFIT.DLL`): the new section then
+    /// holds a copy of every descriptor so far, the first added DLL's included, plus the new one,
+    /// and the earlier section keeps the tables those descriptors point at. Refuses a file that
+    /// already has a section called `section`.
+    pub fn add_import_in(bytes: &mut Vec<u8>, section: &str, dll: &str, names: &[&str]) -> Result<Vec<u32>> {
         let pe = Pe::parse(bytes)?;
-        if pe.sections.iter().any(|s| s.name == IMPORT_SECTION_NAME) {
-            return Err(Error::Verify(format!("the executable already has an {IMPORT_SECTION_NAME} section")));
+        if pe.sections.iter().any(|s| s.name == section) {
+            return Err(Error::Verify(format!("the executable already has an {section} section")));
         }
         if names.is_empty() || dll.is_empty() || !dll.is_ascii() || names.iter().any(|n| n.is_empty() || !n.is_ascii()) {
             return Err(Error::Format("an added import needs a DLL name and at least one function name".into()));
@@ -299,7 +308,7 @@ impl Pe {
             data[at + 2..at + 2 + n.len()].copy_from_slice(n.as_bytes());
         }
         data[l.dll..l.dll + dll.len()].copy_from_slice(dll.as_bytes());
-        let va = Pe::append_section(bytes, IMPORT_SECTION_NAME, &data, SECTION_DATA_READ_WRITE)?;
+        let va = Pe::append_section(bytes, section, &data, SECTION_DATA_READ_WRITE)?;
         if va != pe.image_base + base {
             return Err(Error::Verify("the import section did not land where it was laid out".into()));
         }
@@ -337,6 +346,24 @@ impl Pe {
             out.push((name, funcs));
         }
         Ok(out)
+    }
+
+    /// The stack the program asks Windows to reserve for its first thread (SizeOfStackReserve),
+    /// in bytes: 48 KB in the game's files.
+    pub fn stack_reserve(bytes: &[u8]) -> Result<u32> {
+        u32_at(bytes, Pe::parse(bytes)?.opt_offset + 72)
+    }
+
+    /// Set the stack the program asks Windows to reserve for its first thread (the
+    /// mod layer's loader runs on that thread before the game does, and needs more than the
+    /// game's 48 KB). Only the reserve changes; the committed size is left as it is.
+    pub fn set_stack_reserve(bytes: &mut [u8], size: u32) -> Result<()> {
+        let pe = Pe::parse(bytes)?;
+        if u32_at(bytes, pe.opt_offset + 76)? > size {
+            return Err(Error::Verify("the stack reserve would be smaller than what the program commits at once".into()));
+        }
+        put_u32(bytes, pe.opt_offset + 72, size);
+        Ok(())
     }
 
     /// Append a section holding `data` at the end of the file and register it in the headers:
@@ -570,6 +597,53 @@ pub(crate) mod tests {
         assert!((0x400..before.len()).all(|i| before[i] == b[i]));
         // A second time is refused.
         assert!(Pe::add_import(&mut b, "CSFIT.DLL", &["fit_a"]).is_err());
+    }
+
+    /// A second DLL added after the first (the mod layer): both resolve, the first one's slots
+    /// stay where they were, and the old imports are untouched.
+    #[test]
+    fn adds_a_second_import_in_its_own_section() {
+        let mut b = synthetic_with_imports();
+        let first = Pe::add_import(&mut b, "CSFIT.DLL", &["fit_a", "fit_bb"]).unwrap();
+        let before = b.clone();
+        let second = Pe::add_import_in(&mut b, ".lncm", "injector.dll", &["InjectorVersion"]).unwrap();
+        let pe = Pe::parse(&b).unwrap();
+        let names: Vec<&str> = pe.sections.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["BEGTEXT", "DGROUP", IMPORT_SECTION_NAME, ".lncm"]);
+        assert_eq!(
+            Pe::imports(&b).unwrap(),
+            vec![
+                ("GDI32.dll".to_string(), vec!["BitBlt".to_string(), "#5".to_string()]),
+                ("CSFIT.DLL".to_string(), vec!["fit_a".to_string(), "fit_bb".to_string()]),
+                ("injector.dll".to_string(), vec!["InjectorVersion".to_string()]),
+            ]
+        );
+        // The directory now has four entries: three DLLs and the null one.
+        assert_eq!(u32_at(&b, pe.opt_offset + 96 + 12).unwrap(), 80);
+        // The first DLL's descriptor was copied as it was, so its slots have not moved.
+        let lnci = pe.sections.iter().find(|s| s.name == IMPORT_SECTION_NAME).unwrap();
+        let lncm = pe.sections.iter().find(|s| s.name == ".lncm").unwrap();
+        assert_eq!(&b[lncm.raw as usize + 20..lncm.raw as usize + 40], &before[lnci.raw as usize + 20..lnci.raw as usize + 40]);
+        assert_eq!(first, Pe::import_slots(&synthetic_with_imports(), "CSFIT.DLL", &["fit_a", "fit_bb"], lnci.va).unwrap());
+        assert_eq!(second.len(), 1);
+        assert!(second[0] >= pe.image_base + lncm.va && second[0] < pe.image_base + lncm.va + lncm.vsize);
+        // Everything before the new section is unchanged but the headers.
+        assert!((0x400..before.len()).all(|i| before[i] == b[i]));
+        // The same section name twice is refused.
+        assert!(Pe::add_import_in(&mut b, ".lncm", "other.dll", &["f"]).is_err());
+    }
+
+    #[test]
+    fn sets_the_stack_reserve() {
+        let mut b = synthetic();
+        let opt = 0x80 + 24;
+        put_u32(&mut b, opt + 72, 0xc000);
+        put_u32(&mut b, opt + 76, 0xc000);
+        assert_eq!(Pe::stack_reserve(&b).unwrap(), 0xc000);
+        Pe::set_stack_reserve(&mut b, 0x10_0000).unwrap();
+        assert_eq!(Pe::stack_reserve(&b).unwrap(), 0x10_0000);
+        assert_eq!(u32_at(&b, opt + 76).unwrap(), 0xc000, "the committed size is left alone");
+        assert!(Pe::set_stack_reserve(&mut b, 0x1000).is_err(), "smaller than the commit is refused");
     }
 
     #[test]

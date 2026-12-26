@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# fit-test.sh - prove the fit zoom (design leg 14, D8 Wine-lane checks 1 to 7) end to end under
-# Wine, with no person at the keyboard, by measuring screenshots against the D2 arithmetic.
-# Replaces zoom-test.sh (the fixed 1x/2x/3x zooms are gone).
+# fit-test.sh - prove the fit zoom (Wine-lane checks 1 to 7) end to end under
+# Wine, with no person at the keyboard, by measuring screenshots against the fit arithmetic.
+# (The fixed 1x/2x/3x zooms of 0.1.0 are gone; their old test with them.)
 #
 # Usage: DISPLAY=:96 tools/fit-test.sh                       checks 1, 3, 4, 5, 7 and 2 (from the disc)
 #        DISPLAY=:96 FIT_UPDATE=1 tools/fit-test.sh          check 6 with Sierra's 1.1 update: checks 1
@@ -20,15 +20,15 @@
 #   data folder, C:\Games or C:\GOG Games.
 # How it measures: the game window's client is read from X (xwininfo) less the menu bar, whose
 #   height is measured in the screenshot. Every expected size and position comes from
-#   tools/fit-measure.py, which copies D2 (core_size, core_place, the map), and every click is a
+#   tools/fit-measure.py, which copies csfit_core.c's fit arithmetic (core_size, core_place, the map), and every click is a
 #   game control's buffer position mapped through it. Tolerance 4 pixels.
-# Checks (each prints ok or FAIL; screenshots are kept in $SHOTS, default /tmp/revival-fit-test):
+# Checks (each prints ok or FAIL; screenshots are kept in $SHOTS, default $REVIVAL_RUN_DIR/fit-shots):
 #   1. Install; full screen, sharp: the intro fills the fitted 4:3 frame; the main menu's fixed art
 #      is where the fitted, centred 640 x 480 picture puts it; clicks on Single Player, Quick
 #      Encounter and Begin Play at their fitted positions act; the battle fills the client (no bar
 #      wider than 4 pixels); the right-click menu (M key) opens at the cursor; leaving the battle
 #      gives a centred screen with clean black margins.
-#   3. Window mode: the window opens at the D3 size (4U x 3U, U from the work area); resized to
+#   3. Window mode: the window opens at its starting size (4U x 3U, U from the work area); resized to
 #      800 x 600, 1500 x 700, 700 x 1000, the smallest size the game allows and maximised, the
 #      menu is fitted and centred each time and a click lands (the game sets that smallest size
 #      itself, a 640 x 480 client, through WM_GETMINMAXINFO; Wine keeps it on the Windows side, not
@@ -43,25 +43,31 @@
 #   2. Full screen at 1366 x 768, 2560 x 1440, 3840 x 2160, 5120 x 1440 and 1080 x 1920, each on
 #      its own Xvfb (display :90 and up, started and stopped by this script): the main menu's size
 #      and one click, the battle fills the client, and its bottom control bar reaches the
-#      picture's right edge within 4 pixels (design leg 18: at 5120 x 1440 the 0.2.1 build fails
+#      picture's right edge within 4 pixels (at 5120 x 1440 the 0.2.1 build fails
 #      this, its bar ending about 530 pixels short); on the tall screen (1080 x 1920, a buffer
 #      taller than the left column's 1023 rows) the left column also reaches the picture's
-#      bottom within 4 pixels (design leg 18 D7: the 0.2.1 build fails this, its column ending
+#      bottom within 4 pixels (the 0.2.1 build fails this, its column ending
 #      about 130 pixels short).
 #   6. FIT_UPDATE=1 or FIT_GOG: checks 1 and 3's first resize on that edition only.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
 # Never edit this script while a run is executing it: bash reads a script as it goes.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+export WINEDEBUG=${WINEDEBUG:--all}
 : "${DISPLAY:?set DISPLAY to a virtual screen with a window manager, e.g. DISPLAY=:96}"
 EXE=${LAUNCHER:-$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe}
 C="$WINEPREFIX/drive_c"; U="$C/users/$USER"; DATA="$U/AppData/Local/CyberStormRevival"
 G="$C/Games/CyberStorm"; TOML="$G/launcher.toml"; GOGDIR="$C/GOG Games/MissionForce CyberStorm"
 WELCOME="MissionForce: CyberStorm Revival [0-9]+\\.[0-9]+\\.[0-9]+"; INSTALL="Install CyberStorm"; SETTINGS="Game settings"
-SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-fit-test}
+revival_run_dir
+SHOTS=${SHOTS:-$REVIVAL_RUN_DIR/fit-shots}
 M="python3 -I $CRATE/tools/fit-measure.py"
-SOURCE=disc; [ "${FIT_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${FIT_GOG:-}" ] && SOURCE=gog
+FIT_GOG=${FIT_GOG:-${CYBERSTORM_GOG:-}}; SOURCE=disc; [ "${FIT_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${FIT_GOG:-}" ] && SOURCE=gog
 ONLY=${FIT_ONLY:-}; [ -z "$ONLY" ] || [ "$ONLY" = 2 ] || { echo "FIT_ONLY takes 2 (check 2 alone)"; exit 2; }
 [ -z "$ONLY" ] || [ "$SOURCE" = disc ] || { echo "FIT_ONLY=2 runs from the disc only"; exit 2; }
 TOL=4
@@ -124,7 +130,7 @@ geom() {
   shot "$1"; local mh; mh=$($M menubar "$(S "$1")" "$WX" "$WY" "$XW")
   CX=$WX; CY=$((WY + mh)); CW=$XW; CH=$((XH - mh))
 }
-# fit640: the D2 placement of a 640 x 480 screen in the client (hint 0 on those screens).
+# fit640: csfit_core.c's placement of a 640 x 480 screen in the client (hint 0 on those screens).
 fit640() { read -r DX DY DW DH _ < <($M place "$CW" "$CH" 640 480); BW=640; BH=480; }
 # at BX BY: the absolute screen point showing buffer pixel (BX, BY) under the current placement.
 at() { echo $((CX + DX + (2 * $1 + 1) * DW / (2 * BW))) $((CY + DY + (2 * $2 + 1) * DH / (2 * BH))); }
@@ -163,7 +169,7 @@ fills() {
 }
 # bar_reaches NAME WHAT: the battle's bottom bar in shot NAME runs to the picture's right edge
 # (within TOL); uses FX0 FX1 FY0 FY1 and HINT from fills/battle, and the client's buffer rows from
-# core_size (design leg 18).
+# core_size.
 bar_reaches() {
   local bbh; read -r _ bbh < <($M size "$CW" $((CH - HINT)))
   local be; be=$($M barend "$(S "$1")" $((CX + FX0)) $((CY + FY0)) $((FX1 + 1 - FX0)) $((FY1 + 1 - FY0)) "$bbh")
@@ -174,7 +180,7 @@ bar_reaches() {
   fi
 }
 # col_reaches NAME WHAT: the battle's left column in shot NAME runs to the picture's bottom (within
-# TOL); uses FX0 FX1 FY0 FY1 from fills/battle (design leg 18 D7, a tall battle only).
+# TOL); uses FX0 FX1 FY0 FY1 from fills/battle (a tall battle only).
 col_reaches() {
   local ce; ce=$($M colend "$(S "$1")" $((CX + FX0)) $((CY + FY0)) $((FX1 + 1 - FX0)) $((FY1 + 1 - FY0)))
   if [ "$ce" -ge 0 ] && [ $((FY1 - FY0 - ce)) -le "$TOL" ]; then
@@ -275,7 +281,7 @@ restart; settings alt+w; grep -q '^fullscreen = false' "$TOML" && ok "window mod
 play; pause 55; geom win-open
 read -r _ _ waw wah < <(xprop -root _NET_WORKAREA | tr -d ',' | awk '{print $3, $4, $5, $6}')
 u=$(( waw * 3 / 16 < wah / 4 ? waw * 3 / 16 : wah / 4 ))
-near "$CW" $((4 * u)) && near "$CH" $((3 * u)) && ok "the window opened with a ${CW} x ${CH} client (D3: $((4 * u)) x $((3 * u)))" \
+near "$CW" $((4 * u)) && near "$CH" $((3 * u)) && ok "the window opened with a ${CW} x ${CH} client (expected $((4 * u)) x $((3 * u)))" \
   || bad "the window opened with a ${CW} x ${CH} client, expected $((4 * u)) x $((3 * u)); $(S win-open)"
 OPEN_XW=$XW; OPEN_XH=$XH
 fit640; menu_ok win-open "the opening window"
@@ -340,9 +346,9 @@ if [ "$SOURCE" = disc ]; then
   RX=$CX; RY=$CY
   xdotool windowsize "$GWIN" 1280 $((960 + CY - WY)); pause 4; geom x2
   if [ "$CW" = 1280 ] && [ "$CH" = 960 ]; then
-    # 250 columns, not 290 (2026-12-04, W8): the menu's turning Herc reaches buffer columns 262 to
-    # 289 with its gun at some angles, so the two captures differed there by about 900 pixels (W3
-    # and W8 runs), only there, whenever they caught it at different angles. Columns 0 to 249 hold
+    # 250 columns, not 290 (2026-12-04): the menu's turning Herc reaches buffer columns 262 to
+    # 289 with its gun at some angles, so the two captures differed there by about 900 pixels (in two
+    # separate runs), only there, whenever they caught it at different angles. Columns 0 to 249 hold
     # the menu text and the logo's left part and never the Herc; a one-row shift still gives 32,750.
     n=$($M same "$(S ref640)" "$RX" "$RY" "$(S x2)" "$CX" "$CY" 250 480)
     [ "$n" = 0 ] && ok "at 1280 x 960 the menu's fixed part (250 x 480) is the 640 x 480 capture enlarged twice, pixel for pixel" \

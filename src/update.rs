@@ -1,11 +1,11 @@
-//! Sierra's official 1.1 update, applied inside Revival (design leg 7, section 2.3).
+//! Sierra's official 1.1 update, applied inside Revival.
 //!
 //! The update arrives as Sierra's `CSTORM11.EXE`, which is a zip holding `cspat11.exe`, an
 //! RTPatch self-applying patcher whose patch data sits after the program, at
 //! [`OVERLAY_OFFSET`]. Revival never runs that program. It reads the patch data with the
 //! vendored rtptool library (MIT, `vendor/rtptool`), rebuilds every updated file in memory from
 //! the 1.00 disc's files, and accepts the result only when every file's size and SHA-256 equal
-//! [`UPDATE_OUTPUTS`], measured from Sierra's own patcher (the design's appendix). Every stage
+//! [`UPDATE_OUTPUTS`], measured from Sierra's own patcher. Every stage
 //! refuses rather than guesses: the archive, the patcher inside it, the patch data, the record
 //! list, each input and each output are all checked against recorded fingerprints.
 //!
@@ -67,8 +67,8 @@ const fn out(path: &'static str, kind: Kind, size: u64, sha256: &'static str) ->
     Output { path, kind, size, sha256, keep: true }
 }
 
-/// Every file the update produces, measured from three runs of Sierra's patcher on 2026-11-18
-/// (design leg 7, appendix). The patch data's record order is not assumed.
+/// Every file the update produces, measured from three runs of Sierra's patcher on 2026-11-18.
+/// The patch data's record order is not assumed.
 pub const UPDATE_OUTPUTS: [Output; 27] = [
     out("CSTORM.EXE", Kind::Modify, 736_256, "ce1ce2b9d5dec874b800f7b9f0e2d6dd7a25634fdd0186e7b7e3639117eb67bc"),
     out("CWARSDLL.DLL", Kind::Modify, 327_680, "723f7417fbca5478259b5ad82fe1a3bdb5ebad8ac0d04e01022e352b1cce290b"),

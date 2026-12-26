@@ -1,6 +1,6 @@
-//! Screen 7, Credits (IDD_CREDITS, design leg 10): who made Revival, the disclaimer, thanks, the
+//! Screen 7, Credits (IDD_CREDITS): who made Revival, the disclaimer, thanks, the
 //! artwork, and every licence in full, in one read-only scrolling box (a rich edit, so every web
-//! address in it is a link: the maintainer, 2026-11-24). The project page link also sits above the box.
+//! address in it is a link). The project page link also sits above the box.
 //! Close has the focus, so Esc or Enter leaves at once.
 
 use super::App;
@@ -36,7 +36,7 @@ impl Screen for Credits {
             // Tab into the box makes the dialog manager select the whole text and scroll to its
             // end; a highlighted licence reads as a fault, so once that is done (a timer, which
             // also covers either order of the two steps) the reader is put back where they were
-            // with nothing selected (design leg 10, D8). A mouse click selects nothing.
+            // with nothing selected. A mouse click selects nothing.
             (IDC_CREDITS_TEXT, EN_SETFOCUS) if win::tab_is_down() => win::set_timer(h, RESTORE_TIMER, 1),
             _ => {}
         }

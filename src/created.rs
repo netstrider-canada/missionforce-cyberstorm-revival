@@ -1,4 +1,4 @@
-//! What Revival made outside the game's install folder (design leg 6, D6.2), so Remove can take
+//! What Revival made outside the game's install folder, so Remove can take
 //! exactly that away and nothing else: `%LOCALAPPDATA%\CyberStormRevival\created.toml`.
 //!
 //! It records the desktop shortcut Revival made, the parent folders it created for the install

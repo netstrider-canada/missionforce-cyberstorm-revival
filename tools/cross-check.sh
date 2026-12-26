@@ -5,15 +5,15 @@
 #       the size of CyberStormRevival.exe;
 #   (b) builds a host-side (Linux, gcc) test of src/wav2ogg.c against the SAME vendored libogg
 #       and libvorbis sources build.rs compiles, encodes 2 seconds of a 440 Hz stereo sine to
-#       /tmp/wav2ogg-test.ogg, and checks it: starts with "OggS", contains "vorbis", has at
-#       least 3 Ogg pages (walked by their headers, not by searching), and the identification
-#       header on the first page declares 2 channels and 44100 Hz. It then decodes the file
+#       wav2ogg-test.ogg in its own scratch folder, and checks it: starts with "OggS", contains
+#       "vorbis", has at least 3 Ogg pages (walked by their headers, not by searching), and the
+#       identification header on the first page declares 2 channels and 44100 Hz. It then decodes the file
 #       back with the vendored vorbisfile and checks the length (88200 frames) and the pitch
 #       (zero crossings give 440 Hz within 1%), so the audio itself is checked, not only the
 #       container;
 #   (c) runs the CD table-of-contents and WAV-header unit tests in src/cdrom.rs on the host
-#       (main.rs only declares `cdrom` on Windows, so `cargo test` on Linux skips it): the
-#       module is compiled standalone with rustc --test together with src/error.rs.
+#       (the module's pure half builds on every target, so these are the library's own
+#       `cdrom::tests`, which plain `cargo test` runs too; this step runs just them).
 #
 # Usage:  tools/cross-check.sh            (all three)
 #         SKIP_WINDOWS=1 tools/cross-check.sh   (skip (a))
@@ -24,9 +24,9 @@ set -euo pipefail
 
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
-WORK="$(mktemp -d /tmp/cross-check.XXXXXX)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/cross-check.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-OUT_OGG=/tmp/wav2ogg-test.ogg
+OUT_OGG=$WORK/wav2ogg-test.ogg
 
 # The source lists must match build.rs (OGG_SOURCES, VORBIS_SOURCES).
 OGG_SOURCES="bitwise.c framing.c"
@@ -187,14 +187,6 @@ gcc -o "$WORK/wav2ogg-test" "$WORK"/*.o -lm
 
 # ---------------------------------------------------------------- (c) cdrom tests on the host
 echo "== (c) src/cdrom.rs unit tests (host)"
-cat > "$WORK/cdrom_host.rs" <<EOF
-// Host harness: the device half of cdrom.rs is configured out off Windows, so the constants it
-// uses are unused here; that is the only reason for the allow.
-#![allow(dead_code)]
-#[path = "$CRATE/src/error.rs"] mod error;
-#[path = "$CRATE/src/cdrom.rs"] mod cdrom;
-EOF
-rustc --edition 2024 --test -o "$WORK/cdrom-test" "$WORK/cdrom_host.rs"
-"$WORK/cdrom-test"
+(cd "$CRATE" && cargo test --lib cdrom::tests)
 
 echo "cross-check: all checks passed"

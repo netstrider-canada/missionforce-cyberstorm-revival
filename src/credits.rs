@@ -1,4 +1,4 @@
-//! The Credits screen's text (design leg 10), composed by build.rs from `resources/credits.txt`
+//! The Credits screen's text, composed by build.rs from `resources/credits.txt`
 //! and the licence files: the same bytes the release ships as CREDITS-AND-LICENCES.txt, so the
 //! screen and the zip can never disagree. Pure, compiled on every target so the host tests read it.
 
@@ -10,12 +10,44 @@ pub const TEXT: &str = include_str!(env!("REVIVAL_CREDITS_FILE"));
 pub const PROJECT_URL: &str = "https://github.com/netstrider-canada/missionforce-cyberstorm-revival";
 
 /// The game's manual on the web: the CyberStorm Museum's copy of the Herc Commander's Guide, rebuilt
-/// from the game's own 16-bit help files (design leg 13). Welcome's Game manual button opens it.
-pub const MANUAL_URL: &str = "https://www.corgo.org/cs-help/";
+/// from the game's own 16-bit help files. Welcome's Game manual button opens it.
+pub const MANUAL_URL: &str = "https://opencyberstorm.net/original/help/";
 
-/// [`TEXT`] with Windows line ends, for an edit control (which shows LF-only text on one line).
+/// The team, in the order `resources/credits.txt` writes them (the shipped text file's order).
+pub const TEAM: [&str; 3] = ["lordcorgo", "Eschaton", "netstrider-canada"];
+
+/// The team line as `resources/credits.txt` writes it.
+fn team_line(names: &[&str]) -> String {
+    names.join(", ")
+}
+
+/// The team in a new order each call, so nobody is always listed first. Seeded from the
+/// standard library's per-process random hash keys and the clock, so no dependency is needed;
+/// this is for fairness on screen, not for anything secret.
+pub fn shuffled_team() -> Vec<&'static str> {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    let mut x = h.finish() | 1;
+    let mut names = TEAM.to_vec();
+    for i in (1..names.len()).rev() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        names.swap(i, (x % (i as u64 + 1)) as usize);
+    }
+    names
+}
+
+/// The text with the team line in the given order.
+pub fn with_team(order: &[&str]) -> String {
+    TEXT.replacen(&team_line(&TEAM), &team_line(order), 1)
+}
+
+/// [`TEXT`] with Windows line ends, for an edit control (which shows LF-only text on one line),
+/// and the team in a new order each time the screen opens.
 pub fn for_edit() -> String {
-    TEXT.replace('\n', "\r\n")
+    with_team(&shuffled_team()).replace('\n', "\r\n")
 }
 
 /// Each web address (`http://` or `https://`) in `text` as a (start, end) range counted in UTF-16
@@ -77,11 +109,40 @@ mod tests {
             "What I used:",
             "None of the fans' files and no part of their v1.2 patch are in this project.",
             "I do not want your data",
+            "THE REVIVAL TEAM",
+            "Copyright (c) 2026 the CyberStorm Revival team. This covers Revival's own code and text.",
         ] {
             assert!(TEXT.contains(must), "the credits do not contain {must}");
         }
         assert!(!TEXT.contains('\r') && !TEXT.contains('\t'));
-        assert!(!TEXT.contains("{version}") && !TEXT.contains("{music}"));
+        assert!(!TEXT.contains("{version}") && !TEXT.contains("{music}") && !TEXT.contains("{modlayer}"));
+        // The team line is there exactly once, in the written order, so the screen can reorder it.
+        assert_eq!(TEXT.matches(&team_line(&TEAM)).count(), 1);
+    }
+
+    #[test]
+    fn the_team_is_shown_in_a_new_order_and_nobody_is_lost() {
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..200 {
+            let o = shuffled_team();
+            let mut sorted = o.clone();
+            sorted.sort();
+            let mut want = TEAM.to_vec();
+            want.sort();
+            assert_eq!(sorted, want, "every name once");
+            let shown = with_team(&o);
+            assert!(shown.contains(&format!("THE REVIVAL TEAM\n\n{}\n", team_line(&o))));
+            assert_eq!(shown.len(), TEXT.len(), "only the order changes");
+            seen.insert(o.join(","));
+        }
+        // 200 draws of 6 orders: all six turn up (a fixed order would show one).
+        assert_eq!(seen.len(), 6, "{seen:?}");
+    }
+
+    #[test]
+    fn the_mod_loader_credit_is_there_only_with_the_loader() {
+        let line = "The mod loader is lordcorgo's, under Revival's MIT licence.";
+        assert_eq!(TEXT.contains(line), cfg!(modlayer_embedded));
     }
 
     #[test]

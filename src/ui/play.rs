@@ -105,22 +105,13 @@ impl Screen for PlayScreen {
             Ok(o) => {
                 self.exit = Some(o.exit_code);
                 self.outcome = Some(o);
-                let mut line =
-                    format!("The game closed after {} with exit code {}.", win::clock(o.seconds), super::exit_code_text(o.exit_code));
-                if let Some((cw, ch)) = o.client_size {
-                    line.push_str(&format!(" Game window: {cw} x {ch}."));
-                }
-                self.log_line = line;
+                self.log_line = crate::screen_rules::play_log_line(o.seconds, o.exit_code, o.client_size);
                 if o.exit_code == 0 {
                     // A normal exit needs no word from Revival: straight back to Welcome.
                     win::end(h, 0);
                     return;
                 }
-                format!(
-                    "The game stopped unexpectedly after {} (error code {}).\n\nReport a problem collects what is needed to look into it.",
-                    win::clock(o.seconds),
-                    super::exit_code_text(o.exit_code)
-                )
+                crate::screen_rules::play_stopped_text(o.seconds, o.exit_code)
             }
             Err(e) => {
                 self.log_line = format!("the game could not be started: {e}");

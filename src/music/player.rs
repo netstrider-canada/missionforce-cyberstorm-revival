@@ -1,4 +1,4 @@
-//! The music thread (design leg 9, section 5): libxmp-lite renders the built-in module into
+//! The music thread: libxmp-lite renders the built-in module into
 //! three 100 ms buffers that waveOut plays, refilled as each comes back, every 25 ms. The rest of
 //! the launcher talks to it only through [`Player`]'s commands, each answered within 2 s.
 //!

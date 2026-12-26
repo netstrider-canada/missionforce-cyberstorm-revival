@@ -10,8 +10,8 @@
 #   Starts its own virtual screens (Xvfb plus openbox, display :140 and up) and stops them at the
 #   end, so it never touches a lane test's screen. Needs the lane prefix from `tools/wine-lane.sh
 #   setup` (disc on D:), Wine's own desktop OFF, Xvfb, openbox, xdotool, xwininfo, ImageMagick,
-#   Python with Pillow, and a built launcher (LAUNCHER picks another build; the 0.2.1 release exe
-#   is the default build). Refuses (via lane_preflight) to run over an existing install.
+#   Python with Pillow, and a built launcher (LAUNCHER picks another build; the default is
+#   target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe). Refuses (via lane_preflight) to run over an existing install.
 # Steps (shared steps and click positions from tools/lane-lib.sh and tools/fit-test.sh):
 #   1. Install from the disc with the default settings (full screen, sharp, Bigger battlefield on).
 #   2. Welcome at 144 dpi (150 %), with a silent ALSA sound device so the Music row reads as it does
@@ -25,6 +25,9 @@
 #      scale back to 96 and Wine's desktop off, stop the screens. Always, so the prefix is clean.
 # Exit: 0 once it ran (a missing shot means its step failed: read the output); 2 bad set-up.
 # Never edit this script while a run is executing it: bash reads a script as it goes.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 OUT=${1:?usage: tools/promo-shots.sh <out folder>}
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
@@ -42,7 +45,7 @@ newscreen() {
 # endscreens: stop every screen this script started.
 endscreens() { for p in "${XPIDS[@]}"; do kill "$p" 2>/dev/null || true; done; XPIDS=(); }
 newscreen 1920x1080; MAIN=$DISPLAY
-LANE_NAME=promo; SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-promo}
+LANE_NAME=promo
 # shellcheck source=tools/lane-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lane-lib.sh"
 SETTINGS="Game settings"

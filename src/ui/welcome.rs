@@ -3,13 +3,13 @@
 //! whose settings cannot be read is reported in a box when Welcome opens. Remove is always available: Revival
 //! makes its log folder the moment it starts, so there is always something of its own to take away.
 //!
-//! In a build with a track (design leg 9) a Music row sits above Quit: one button turns the
+//! In a build with a track a Music row sits above Quit: one button turns the
 //! launcher's own music off and on, and the line beside it names the tune and links its composer.
 //!
-//! The top line is the notice (design leg 12, section 8): normally "Use this launcher to:"; when
+//! The top line is the notice: normally "Use this launcher to:"; when
 //! the version check found a newer Revival, that news with an Update link; while an update or a
 //! rebuild runs, its progress. An install whose game folder an older Revival built is rebuilt
-//! here, before Play, with every button held until it is done (D8).
+//! here, before Play, with every button held until it is done.
 
 use super::App;
 use super::ids::*;
@@ -20,7 +20,7 @@ use crate::update_check::{self, Source, Version};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 
 /// The line under the "Check for new versions" box, on Install's last page and in Settings
-/// (design leg 12, section 11; the owner's words of 2026-12-09, design leg 22).
+/// (one text, so both places say the same).
 pub(crate) const NOTE_UPDATES: &str =
     "ON: Revival checks its GitHub page for a newer version and offers to install it. No personal data is collected. OFF: No check.";
 
@@ -68,11 +68,11 @@ pub enum Action {
     Manual,
     Credits,
     Quit,
-    /// An update put the new version in place and started it; this copy closes (leg 12).
+    /// An update put the new version in place and started it; this copy closes.
     Restarting,
 }
 
-/// The Music row's state (design leg 9, section 7).
+/// The Music row's state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum MusicRow {
     /// This build has no track: the row does not exist.
@@ -87,7 +87,7 @@ enum MusicRow {
 const BTN_MUSIC_OFF: &str = "&Music off";
 const BTN_MUSIC_ON: &str = "&Music on";
 
-/// The line beside the Music button (design leg 9 C7): `title` in quotes and
+/// The line beside the Music button: `title` in quotes and
 /// `artist` as the link.
 fn music_note(row: &MusicRow, title: &str, artist: &str) -> String {
     let who = format!("\"{title}\" by <a>{artist}</a>");
@@ -108,7 +108,7 @@ struct Welcome<'a> {
     action: Action,
     /// The banner bitmap, freed when Welcome is dropped after its dialog closed.
     banner: Option<super::banner::Banner>,
-    /// The top line (design leg 12).
+    /// The top line.
     notice: Notice,
     /// The newer version on offer and where it comes from.
     offer: Option<(Version, Source)>,
@@ -195,7 +195,7 @@ impl Welcome<'_> {
         }
     }
 
-    /// Rebuild the game folder for this version (design leg 12, D8), on a worker.
+    /// Rebuild the game folder for this version, on a worker.
     fn start_rebuild(&mut self, h: HWND, built_by: String) {
         let Some(settings) = self.app.settings.clone() else { return };
         self.app.info("update", &format!("the game folder was built by Revival {built_by}: rebuilding it for {}", crate::install::LAUNCHER_VERSION));
@@ -218,7 +218,7 @@ impl Welcome<'_> {
         self.render_notice(h);
     }
 
-    /// Get the offered version, put it in place and start it (design leg 12, section 6), on a worker.
+    /// Get the offered version, put it in place and start it, on a worker.
     fn start_update(&mut self, h: HWND) {
         let Some((v, source)) = self.offer.clone() else { return };
         self.app.info("update", &format!("updating to {v} from {}", match &source {
@@ -414,7 +414,7 @@ impl Screen for Welcome<'_> {
         win::end(h, 1);
     }
 
-    /// The composer's name in the music line: open the page he chose (design leg 9 C6).
+    /// The composer's name in the music line: open the page he chose.
     fn link(&mut self, h: HWND, id: u16) {
         if id == IDC_WELCOME_NOTICE {
             match self.notice {
@@ -434,7 +434,7 @@ impl Screen for Welcome<'_> {
 /// What to tell the player when an install is recorded but its settings could not be read.
 fn problem_text(app: &App) -> Option<String> {
     match (&app.settings, &app.install_dir, &app.load_error) {
-        // Wording approved 2026-11-19; the reason itself is in the log (App::refresh).
+        // The reason itself is in the log (App::refresh).
         (None, Some(dir), Some(_)) => Some(format!(
             "CyberStorm was installed in {}, but that folder is missing or damaged. Press Install to put it back.",
             dir.display()

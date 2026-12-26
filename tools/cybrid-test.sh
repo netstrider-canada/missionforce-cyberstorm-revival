@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # cybrid-test.sh - prove a player's Cybrid no longer brings an error box or a crash on the Herc
-# Bay screens and in battle (design leg 19, group F: patches Y1 to Y5 and Y7), that the shop offers a
+# Bay screens and in battle (group F: patches Y1 to Y5 and Y7), that the shop offers a
 # Cybrid only when asked and earned (group S), and that a Cybrid's parts are locked, or with refit
 # all but its battery free (group L), and that a Cybrid's upgrade screen is cleaned as a human
-# Herc's is (Y7), under Wine, with no person at the keyboard. Checks T1 to T8 and T11 of
-# docs/investigation/leg19-design.md, "Tests".
+# Herc's is (Y7), under Wine, with no person at the keyboard. Its checks are named T1 to T8,
+# T11 and T12 below (T10 is tools/cybrid-regress.sh).
 #
 # Usage: DISPLAY=:96 tools/cybrid-test.sh                           the disc (1.00)
 #        DISPLAY=:96 CYBRID_UPDATE=1 tools/cybrid-test.sh           Sierra's 1.1 update (downloads it)
@@ -20,20 +20,20 @@
 #   T8_CAREERS, T8_TRIES and T8_TURNS bound T8's search for a Quick Assault and its fight (see T8 below).
 #   T8_FROM=<T8R.CBS> skips that search and uses a mission an earlier run accepted (see T8 below).
 # The saves: a new career is started and saved at the Herc Base (BASE.CBS); tools/cybrid-save.py
-#   then writes copies with a Herc's chassis changed (leg 19, "The lane and the saved-game edit":
-#   Fast Shadow is a Shadow, Seiki SunFire a Remora). Every save lives only in the game folder of
+#   then writes copies with a Herc's chassis changed
+#   (Fast Shadow is a Shadow, Seiki SunFire a Remora). Every save lives only in the game folder of
 #   the test install and is deleted with it; nothing from the game is committed.
 # Every scripted step is confirmed before its result counts: a load by the game's teal "Game
 #   loaded successfully" box, a screen by a probe of its screenshot (the upgrade screen's list of
 #   part rows; the Shields panel's silhouette; the dark "Starting turn" screen), and every
 #   "Problem!" box is closed with Enter and counted only once its window is seen gone.
-# Checks (each prints ok or FAIL; screenshots in $SHOTS, default /tmp/revival-cybrid-test). T3
-#   and T4 (W2a, 2026-12-03) count the rows of Purchase New Herc's list from its screenshot (green
+# Checks (each prints ok or FAIL; screenshots in $SHOTS, default $REVIVAL_RUN_DIR/cybrid-shots). T3
+#   and T4 (2026-12-03) count the rows of Purchase New Herc's list from its screenshot (green
 #   text bands); a row is told to be a Cybrid design by comparing with the same save without the
 #   defeat bit, so the human rows a save's part bits allow cancel out:
 #   T1 negative control: a copy of the installed exe with Y2a's original bytes put back (from this
 #      edition's patch table). Herc Bay > Manage Hercs > click a Specter must bring the game's
-#      shell\hbupgrad.c box. Passes only if the box comes: that proves T2 reaches the fixed code.
+#      error box (the upgrade screen's). Passes only if the box comes: that proves T2 reaches the fixed code.
 #   T2 Manage Hercs with Fast Shadow made each chassis 9 to 17 in turn: the screen opens, hover and
 #      click bring no box, the click opens the Herc Upgrade screen with no wireframe, Cancel and
 #      Done return; then a human Herc (Seiki SunFire) still shows its list picture and wireframe.
@@ -54,17 +54,17 @@
 #      (32,600 on 1.00); the save loads. (c) the defeat bit but one part bit (553) clear: the same
 #      rows as without the defeat bit. (d) the defeat bits of 9, 13, 14 and 17 with the parts of one
 #      design each: at least four rows more than without them; every row hovered, clicked and
-#      Cancelled with no box. Linking a pilot is not driven (left for W3).
-#   T5 (W2b) the parts lock as installed (refit off): L5.CBS is V10.CBS with 1,000,000 credits; on
+#      Cancelled with no box. Linking a pilot is not driven.
+#   T5 the parts lock as installed (refit off): L5.CBS is V10.CBS with 1,000,000 credits; on
 #      the Specter's Herc Upgrade screen each of the 23 part rows is clicked and none opens
 #      Available Components (its red Component Description stays away; the parts list stays);
 #      Repair and its Repair Herc, Sell and its Cancel work with no box; Seiki SunFire's rows 2, 3
 #      and 12 open the list (Cancel closes it); saved as L5B.CBS: credits and the Specter's parts unchanged; then
 #      Sell Herc: saved as L5C.CBS, the Specter is gone and the game's resale value is paid (16,461
 #      on 1.00: L5's Specter carries Fast Shadow's parts).
-#   T6 (W2b) refit on, set through the real Settings window by keyboard: Alt+E ticks Cybrids for
+#   T6 refit on, set through the real Settings window by keyboard: Alt+E ticks Cybrids for
 #      sale, Tab moves to the refit box, Space ticks it (when the shop is already on, as after T4,
-#      Alt+C ticks it; the letters of design leg 22), Enter presses Save; the log says
+#      Alt+C ticks it), Enter presses Save; the log says
 #      the game was rebuilt, launcher.toml holds both choices and the exe is the pinned refit build
 #      (1.00). Then on the Specter's screen the battery row (row 7, slot 6) opens nothing, the
 #      chassis row (row 1) opens nothing as in the game for every Herc, and every other row opens
@@ -73,7 +73,7 @@
 #      because only the battery row could hold one); an empty weapon row (row 16) is fitted with
 #      the list's SE400 Laser and Purchase: saved as L6.CBS, the credits fell by exactly its price
 #      (750 on 1.00 at the career's start rank) and the Specter's row 16 holds a part.
-#   T8 (W3, reworked by W3c) a real mission won: new careers are started (up to T8_CAREERS, default
+#   T8 a real mission won: new careers are started (up to T8_CAREERS, default
 #      8) until Select Mission's rows 5 to 8 are a Quick Assault (read from the row's text); one is
 #      accepted (T8R.CBS); the force is QS013's Shamrock and DOOM made a Nihilus at part health 60
 #      (T8S.CBS); launch, then Defend both units and End Turn until "Cybrid threat eliminated"
@@ -82,7 +82,7 @@
 #      the Nihilus's Herc Upgrade screen, Repair, Repair Herc: every part 100 (T8P.CBS); restart,
 #      load, its screen opens, saved again (T8L.CBS) equal to T8P in both Hercs, the availability
 #      set and the credits; with the shop on (after t4) and a Specter killed, the Specter row shows.
-#   T12 (design leg 19, the Cybrid ring pictures) the fitted pictures in battle's bottom bar: the
+#   T12 (the Cybrid ring pictures) the fitted pictures in battle's bottom bar: the
 #      game folder's CYBDATA1.RBX is the edition's pinned fitted archive; then for the Arachnus
 #      (V13), Nihilus (V17), Verminius (V9) and Specter (V10), each beside the Remora: Remora,
 #      Cybrid, Remora, Cybrid are selected in turn and shot. (a) with the Cybrid selected, the bar
@@ -107,10 +107,12 @@
 #   2026-12-03 under openbox, disc 1.00).
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
 # Never edit this script while a run is executing it: bash reads a script as it goes.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 LANE_NAME=cybrid
-SOURCE=disc; [ "${CYBRID_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${CYBRID_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$CYBRID_GOG; }
-SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-cybrid-test}
+CYBRID_GOG=${CYBRID_GOG:-${CYBERSTORM_GOG:-}}; SOURCE=disc; [ "${CYBRID_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${CYBRID_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$CYBRID_GOG; }
 ONLY=${CYBRID_ONLY:-t1,t2,t7,t12,t3,t4,t5,t6,t11,t8}
 # Install, the base, menus, shots and crash detection: tools/lane-lib.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/lane-lib.sh"
@@ -564,9 +566,9 @@ PY
   stop
   SHOP_PIN_100="c52ad5d3d3777efa1518225e6c498d01fa449634aa7305971815d5501db1ad37"
   got=$(sha "$GEXE")
-  # The 1.10 and GOG shop-on pins (tests/install_pure.rs, W2b), first checked on the lane by W3.
-  # GOG's shop-on and refit pins are the build carrying the offline help, with G3 (design leg 20's
-  # addendum, 2026-12-08; without it 0486af8e... and 2fd7d798...; tests/install_pure.rs pins both).
+  # The 1.10 and GOG shop-on pins (tests/install_pure.rs), first checked on the lane.
+  # GOG's shop-on and refit pins are the build carrying the offline help, with G3 (added
+  # 2026-12-08; without it 0486af8e... and 2fd7d798...; tests/install_pure.rs pins both).
   case $SOURCE in update) SHOP_PIN=d433cca50a323503060a670886344b9a371e792254f766105eee117f48cbf0ce ;;
     gog) SHOP_PIN=aec9479e74c8622dec7464cd312c5045d4fa0b2e16bb58075d7526e6b6e9516a ;; *) SHOP_PIN=$SHOP_PIN_100 ;; esac
   [ "$got" = "$SHOP_PIN" ] && ok "the rebuilt CSTORM.exe is the pinned shop-on build (${SHOP_PIN:0:12}...)" || bad "the rebuilt CSTORM.exe is $got, expected $SHOP_PIN"
@@ -643,7 +645,7 @@ PY
 fi
 
 # --- the parts lock (T5, T6) -----------------------------------------------------------------------
-# The Herc Upgrade screen's 23 part rows, screen y (x 440), read 2026-12-03 (leg 19d d.3) at 1920 x
+# The Herc Upgrade screen's 23 part rows, screen y (x 440), read 2026-12-03 at 1920 x
 #   1080; row 7 is the battery (slot 6). Its Repair and Sell buttons, and Available Components'
 #   first lines and Purchase button, in screen pixels.
 UP_ROWS="156 190 224 258 292 326 400 434 468 502 536 610 644 678 712 748 782 816 850 884 920 954 988"
@@ -816,7 +818,7 @@ if want t6; then
 fi
 
 # --- the upgrade screen's repaint (T11) -----------------------------------------------------------
-# T11 (W5, design leg 19, "Upgrade-screen repaint for a Herc with no picture"; patches Y7a, Y7b):
+# T11 (the upgrade screen's repaint for a Herc with no picture; patches Y7a, Y7b):
 #   the right-hand part of a Cybrid's Herc Upgrade screen (game x 248 to 639) is compared, pixel by
 #   pixel, with a clean shot of the same screen taken when it opened. A pixel counts when one of its
 #   colours differs by more than 40. Masked in every compare, because they legitimately change: the
@@ -1015,12 +1017,12 @@ PY
 fi
 
 # --- a real fight (T8) -------------------------------------------------------------------------------
-# Screen points read 2026-12-03 (W3 and W3c, disc 1.00, 1920 x 1080 under openbox): the Herc Command
+# Screen points read 2026-12-03 (disc 1.00, 1920 x 1080 under openbox): the Herc Command
 #   Center's Select Mission (game y 382), the mission rows (screen y 176 + 43 per row), the fifth
 #   row, its briefing's Accept; in battle the Defend button; the debriefing's Done.
 # The list is made per career: rows 1 to 4 are always Training and three Mine ore, row 9 Destroy
-#   Cybrid CC, and rows 5 to 8 are four missions of ONE kind drawn per career. Seen so far (W3c,
-#   2026-12-03): Reconnaissance (no enemy may come in 18 turns), Destroy Base, Secure area (Specters
+#   Cybrid CC, and rows 5 to 8 are four missions of ONE kind drawn per career. Seen so far
+#   (2026-12-03): Reconnaissance (no enemy may come in 18 turns), Destroy Base, Secure area (Specters
 #   came by turn 8 to 15; it does not end while its "mobile defense node" lives) and Quick Assault
 #   ("we will hot drop you in the middle of them", goal "Destroy all of the Cybrids": the enemy is in
 #   sight at turn 2 and Defend fire wins it in about 5 to 12 turns). T8 therefore starts new careers
@@ -1145,7 +1147,7 @@ if want t8; then
         # Both units on Defend (they fire at any enemy that comes in range), then End Turn; then
         # the next turn's screen, or the won mission's teal "leave the map?" question.
         if [ "${T8_FIRE:-0}" = 1 ]; then
-          # T12 (d): the Fire panel picks an enemy in sight as its target by itself (leg 19c F1) and
+          # T12 (d): the Fire panel picks an enemy in sight as its target by itself and
           # shows its picture in the target view; shot for a person, then back to Move.
           unit 30; click $FIRE; pause 3; shot "t8-fire-t$turn"; click $MOVE; pause 2
         fi

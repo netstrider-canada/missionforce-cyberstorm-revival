@@ -1,10 +1,10 @@
 # Byte patches for CWARSDLL.DLL as GOG ships it (sha256 9f5ec131...44f9, 327,680 bytes):
-# Sierra's 1.10 with one GOG change (design leg 7, section 3.4, fact 39). GOG pointed the file
+# Sierra's 1.10 with one GOG change. GOG pointed the file
 # dialog's hook at a bare RET to dodge the save/load crash; G2 puts MFC's hook back (its
 # relocation entry is still in the file, so it is kept) and D1 fixes the crash as on every
 # other edition.
 #
-# D2 (design leg 15): the same bytes as the 1.00 table's D2 at 0x40 higher (the hook procedure
+# D2: the same bytes as the 1.00 table's D2 at 0x40 higher (the hook procedure
 # 10016ec1 is byte-identical to 1.00's at 10016e81); see the 1.00 table for what it does.
 # D2a 10016f39: 74 0f -> 74 5f, JZ 10016f9a (the existing XOR EAX,EAX; JMP out).
 # D2b 10016f42: 50 e8 c9 30 00 00 8b f0 -> 8b e8 eb d9 90 90 90 90, MOV EBP,EAX; JMP 10016f1f.

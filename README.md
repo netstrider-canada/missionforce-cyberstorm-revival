@@ -99,7 +99,7 @@ Revival is a single native Windows executable written in Rust, with no runtime t
 - **GOG copies.** GOG's release is Sierra's 1.1 with a few changes of GOG's own: its own fix for the 256-colour check, a switch of your desktop to 800 x 600, its own music player, and a workaround for the save and load crash. Revival copies the GOG folder the way it copies a disc (leaving out GOG's uninstaller and bookkeeping files), undoes the desktop switch so the game uses your real screen, plays GOG's own music tracks through the same library as the disc's, and fixes saving and loading the same way as on the disc.
 - **Settings.** Revival writes the game's own 211-byte settings file in full, plus its own small settings file, and starts the game with your desktop untouched.
 
-The engine facts behind each patch (addresses, call sites, the settings record layout, the archive and sound formats) are written up in [`docs/investigation/`](docs/investigation/) and [`docs/contracts.md`](docs/contracts.md).
+The engine facts behind each patch (addresses, call sites, the settings record layout, the archive and sound formats) are written up in the three engine write-ups in [`docs/investigation/`](docs/investigation/) and in [`docs/contracts.md`](docs/contracts.md).
 
 ## How it was tested
 
@@ -110,19 +110,106 @@ The engine facts behind each patch (addresses, call sites, the settings record l
 
 ## Building
 
-On Linux with the Rust toolchain, the `x86_64-pc-windows-gnu` target and MinGW-w64 installed (`rustup target add x86_64-pc-windows-gnu`; on Debian or Ubuntu, `apt install mingw-w64`):
+After this section you can build Revival from source on Linux, run every test your machine can run, and know what each test covers.
+
+### What you need
+
+Linux (or WSL, Windows' built-in Linux), with these on Debian or Ubuntu:
+
+| For | Install |
+| --- | --- |
+| Rust, with the Windows target | Rust from [rustup.rs](https://rustup.rs), then `rustup target add x86_64-pc-windows-gnu` |
+| The C compilers and MinGW-w64 | `sudo apt install build-essential mingw-w64 python3` |
+| The wine tier | `sudo dpkg --add-architecture i386`, `sudo apt update`, then `sudo apt install wine wine64 wine32:i386` |
+| The game tier's lanes | `sudo apt install xvfb openbox xdotool x11-utils wmctrl imagemagick python3-pil xorriso` |
+
+On Windows, use WSL with the steps above: the scripts are bash. A plain Windows checkout may also run `cargo test` with Rust's windows-gnu toolchain and MSYS2's MinGW-w64 on PATH (the build then finds `windres` and `ar` under their plain names), but I have not tried that yet.
+
+### Building
+
+From the repo's folder, in this order:
 
 ```text
-tools/build-ogg-winmm.sh                                   # the CD-audio DLL (32-bit), from the vendored sources
-tools/build-csfit.sh                                       # the picture helper DLL (32-bit), from csfit/
-tools/csfit-test.sh                                        # its unit tests, on the host
-cargo test                                                 # the unit tests, on the host
-cargo build --release --target x86_64-pc-windows-gnu       # CyberStormRevival.exe
+tools/build-csfit.sh                                   # CSFIT.DLL, the picture helper (32-bit), from csfit/
+tools/build-ogg-winmm.sh                               # WINMX.DLL, the CD-audio DLL (32-bit), from vendor/ogg-winmm/
+cp target/ogg-winmm/WINMX.DLL resources/               # so the launcher carries it, as a release does
+tools/build-mviewer2.sh                                # MVIEWER2.EXE, the help opener
+cargo build --release --target x86_64-pc-windows-gnu   # target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe
 ```
 
-The Ogg Vorbis encoder is compiled into Revival from the vendored libogg and libvorbis sources by `build.rs`; nothing is downloaded during the build. The Windows dialogs are resource scripts in [`resources/`](resources/), compiled with `windres`.
+The launcher carries the two DLLs it finds in `resources/` (its script copies `CSFIT.DLL` there), and the help opener when the offline help is there too. A launcher built without `WINMX.DLL` cannot install with music on unless the DLL sits beside it, so most game-tier lanes fail with it.
+
+`build.rs` compiles the Ogg Vorbis encoder into Revival from the copies of libogg and libvorbis in `vendor/`; nothing is downloaded during the build. The Windows dialogs are resource scripts in [`resources/`](resources/), compiled with `windres`.
+
+The offline help is not in this repository. To build a launcher that carries it, put mj.Jernigan's rebuilt manual `METALSTO.chm` (release 7 of [his CyberStorm patch](https://juanitogan.itch.io/cyberstorm-patch), GPL-3; the build checks its SHA-256) in `resources/help/`, with the two text files a Revival install puts beside it in the game's `MANUAL` folder, `RBXIT-HELP-LICENSE.txt` and `RBXIT-HELP-README.txt`, and run `tools/build-mviewer2.sh` before the main build. Without them the launcher builds with no offline help.
 
 Every change is listed in [CHANGELOG.md](CHANGELOG.md), and commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+
+### Running the tests
+
+```text
+tools/test-all.sh                     # every test this machine can run
+tools/test-all.sh --list              # every step, its tier and what it needs, running nothing
+tools/test-all.sh --tier host         # one tier: host, wine or game (repeat it, or host,wine)
+tools/test-all.sh --only cargo-test   # one step, by the name --list shows
+```
+
+| Tier | What it runs | Needs |
+| --- | --- | --- |
+| host | `cargo test`, the vendored RTPatch reader's tests, the C helpers' tests, the Cybrid save tool's self-test, the two DLLs rebuilt to the release's bytes (the help opener is only compared, with a warning), the Windows build | Rust, MinGW-w64, gcc and Python 3 |
+| wine | the launcher's unit tests built for Windows, the CD-audio DLL, each in a throwaway Wine prefix | Wine (the two 32-bit steps need `wine32`) |
+| game | the tests that read your game copy, then the lanes, which play the real game under Wine one at a time | a game copy, and for the lanes a prepared Wine prefix (Wine's folder of Windows settings and files) and a virtual screen (below) |
+
+Each step ends PASS, FAIL or SKIP. A skip says what is missing and how to get it; a failure prints the end of its log. The run ends with a table of every step and the totals, names the folder holding every step's full log, and exits non-zero only when a step failed. When a lane fails, its log and screenshots are kept and the lanes' prefix is put back as it was before the first lane, so one failure never fails the lanes after it. The lanes that download Sierra's update run only with `--network`, and the long Cybrid lanes only with `--long`. Every lane keeps its screenshots and Wine logs in a folder of its own (under the log folder, or a new folder in `/tmp` named when a lane is run by itself), so two runs on one machine never overwrite each other.
+
+Measured on one Linux PC: the five build lines take about 2 minutes, the host tier about 3 minutes (the help opener built twice for its hash check is most of it) and the wine tier under 2 minutes, and `target/` grows to about 3.5 GB. The game tier takes well over 45 minutes (the save lane about 9 minutes, the dialogs lane over 25), and its prefix and disc image take about 2.2 GB.
+
+### The game copy
+
+The game tier reads a copy of the game from the folder `CYBERSTORM_GAME_DIR` names, by default `games/cyberstorm` in your home folder (`export CYBERSTORM_GAME_DIR=<folder>` to use another). **Nothing from the game ever goes into this repo.** Make only the parts the tests you want need:
+
+| In that folder | What it is | Used by |
+| --- | --- | --- |
+| `cd-pristine/` | a copy of the CD, untouched (holds `CSTORM/CSTORM.exe`) | the whole game tier |
+| `wineprefix/` | the lanes' Wine prefix, made by `tools/wine-lane.sh setup` | the lanes |
+| `gog/` | a GOG copy (holds `CSTORM.EXE`) | the GOG tests |
+| `CSTORM11.EXE` | Sierra's 1.1 update file | the update tests |
+| `oracle/` | the community patch's sound archives and `oracle.sha256` | `tools/audio-oracle.sh` |
+
+Before the lanes, start a virtual screen with a window manager, then prepare the prefix once (`setup` uses the screen named by `DISPLAY`, and starts one on `:99` when none is set):
+
+```text
+Xvfb :96 -screen 0 1920x1080x24 &
+export DISPLAY=:96
+openbox &
+tools/wine-lane.sh setup
+tools/wine-lane.sh desktop off
+tools/test-all.sh --tier game
+```
+
+If `:96` is taken (`ls /tmp/.X11-unix` lists `X96`), use another number. When you are done, `tools/wine-lane.sh stop`, then `kill %1 %2` stops the screen and the window manager.
+
+The header of `tools/game-dir.sh` lists the whole layout and the settings that move each part.
+
+### What each test covers
+
+| Lane | Covers | Needs besides the lane set-up |
+| --- | --- | --- |
+| `tools/credits-test.sh` | the Credits screen and its links | |
+| `tools/settings-test.sh` | Settings saves, rebuilds the game and plays | |
+| `tools/remove-test.sh` | Uninstall leaves only the player's files | |
+| `tools/self-update-test.sh` | Revival's own update | |
+| `tools/save-test.sh` | saving and loading in the game | |
+| `tools/dialogs-test.sh` | every window of the game's menu bar | |
+| `tools/fit-test.sh` | the picture at five screen sizes and in a window | |
+| `tools/help-test.sh` | the offline help from the game | a launcher built with the offline help |
+| `tools/help-upgrade-test.sh` | an older install's help is upgraded by Play | an earlier release's `CyberStormRevival.exe` |
+| `tools/install-flow-test.sh` | every path through Install | a GOG copy |
+| `tools/music-test.sh` | the launcher's music | a launcher built with a track |
+| `tools/update-test.sh` | Sierra's 1.1 update and the GOG source | a GOG copy, `--network` |
+| `tools/cybrid-test.sh`, `tools/cybrid-regress.sh` | playing as the Cybrids | `--long` |
+
+Each script's header says exactly what it checks and needs, and `tools/test-all.sh --list` shows every lane's needs. What tests every other part, and what is not tested yet, is in [docs/test-coverage.md](docs/test-coverage.md).
 
 ## How to get support
 
@@ -131,6 +218,10 @@ Please raise an issue on [GitHub](https://github.com/netstrider-canada/missionfo
 Revival is also on Mod DB: https://www.moddb.com/mods/missionforce-cyberstorm-revival
 
 ## Credits and licensing
+
+Revival is made by the CyberStorm Revival team: netstrider-canada, lordcorgo and Eschaton.
+
+Revival's own code and text are under the MIT licence ([LICENSE](LICENSE)). The third-party code in vendor/ and the other works listed in vendor/VENDORED.md and on the Credits screen keep their own licences.
 
 MissionForce: CyberStorm is by Dynamix and Sierra On-Line; the game is theirs and is not included here.
 
@@ -145,7 +236,7 @@ Revival builds on the work of others:
 - The music, "Stranglehold" by Jeroen Tel (WAVE), [maniacsofnoise.com](https://www.maniacsofnoise.com/), is used with his written permission. It is his, not covered by Revival's MIT licence, and not in this repository: it is added when a release is built.
 - The [Internet Archive](https://archive.org/details/CSTORM11_EXE), which keeps Sierra's 1.1 update file available. Revival downloads it from there only when you ask for the update.
 - The icon is [Missile mech](https://game-icons.net/1x1/lorc/missile-mech.html) by Lorc from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured green on a dark tile. The banner on the main screen is [Space Backgrounds 3](https://opengameart.org/content/space-backgrounds-3) by Rawdanitsu, released under CC0, darkened and tinted green. [`tools/make-art.sh`](tools/make-art.sh) builds both from [`resources/art/`](resources/art/).
-- The [GOG forum](https://www.gog.com/forum/missionforce_cyberstorm/screen_resolution_options) and [DxWnd](https://sourceforge.net/projects/dxwnd/) communities, and the [CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum), for the resolution behaviour and the game's own help text. The CyberStorm Museum manual choice opens the Museum's [web copy of the manual](https://www.corgo.org/cs-help/).
+- The [GOG forum](https://www.gog.com/forum/missionforce_cyberstorm/screen_resolution_options) and [DxWnd](https://sourceforge.net/projects/dxwnd/) communities, and the [CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum), for the resolution behaviour and the game's own help text. The CyberStorm Museum manual choice opens the Museum's [web copy of the manual](https://opencyberstorm.net/original/help/).
 - Playing as the Cybrids started with other people's work:
   - [supeab](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/issues/2) suggested it and pointed me to the fan notes. Thank you!
   - [The CyberStorm Museum](https://github.com/TeamCorgo/The-CyberStorm-Museum) keeps this game's history alive and hosts those notes. [LeadProphet](https://github.com/LeadProphet) is the one who preserved them.
@@ -154,6 +245,13 @@ Revival builds on the work of others:
   - What Revival did on its own: the crash fixes, Cybrids in the game's own shop, the "destroy one first" rule, the parts lock and the Settings choices. None of the fans' files and no part of their v1.2 patch are in this project.
 
 Revival is released under the MIT licence; see [LICENSE](LICENSE). The same credits and every licence in full are on Revival's Credits screen and in `CREDITS-AND-LICENCES.txt` in the download.
+
+### Thanks to players
+
+People who reported a real problem or helped make Revival better:
+
+- [supeab](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/issues/2) suggested playing as the Cybrids and pointed me to the fan notes.
+- [Frazzer3494](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/issues/4) reported that the European CD was refused, and sent its file list.
 
 ## AI disclosure
 

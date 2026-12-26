@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# build-mviewer2.sh - build MVIEWER2.EXE, Revival's help opener (design leg 20,
-# docs/investigation/leg20-design.md), the crate's second program (src/bin/mviewer2.rs, MIT, ours).
+# build-mviewer2.sh - build MVIEWER2.EXE, Revival's help opener, the crate's second program
+# (src/bin/mviewer2.rs, MIT, ours).
 #
 # Usage: tools/build-mviewer2.sh [extra cargo arguments, e.g. --config "<path rewrite>"]
 #
@@ -11,7 +11,7 @@
 #                                                       file); build output, never committed
 #   resources/WebView2Loader.dll                        Microsoft's WebView2 loader (x64), copied from
 #                                                       the webview2-com-sys crate the opener builds
-#                                                       with (leg 20's addendum of 2026-12-09); build.rs
+#                                                       with (since 2026-12-09); build.rs
 #                                                       pins its SHA-256; never committed
 #
 # Exact build command (what this script runs):
@@ -42,7 +42,7 @@ echo "MVIEWER2.EXE: $(stat -c %s "$exe") bytes"
 echo "SHA-256:      $(sha256sum "$exe" | cut -d' ' -f1)"
 echo "imports:      $(x86_64-w64-mingw32-objdump -p "$exe" | sed -n 's/^\tDLL Name: //p' | tr '\n' ' ')"
 # The loader is loaded at run time by full path; an import of it would stop the opener starting
-# on a PC without it (leg 20c), so it must not be linked.
+# on a PC without it, so it must not be linked.
 if x86_64-w64-mingw32-objdump -p "$exe" | grep -qi 'DLL Name: WebView2Loader'; then
   echo "MVIEWER2.EXE imports WebView2Loader.dll: it must load it at run time instead" >&2; exit 1
 fi

@@ -1,11 +1,11 @@
 /*
- * test_core.c - host unit tests of csfit_core.c (design leg 14, D8 "Host unit tests of the
- * core"). Built and run by tools/csfit-test.sh with the host gcc; prints one line per check and
- * exits non-zero when any fails. Expected sizes are written out by hand from the D2 formulas
- * (the working is in the comment beside each). The battle bar's continuation (design leg 18, D5)
+ * test_core.c - host unit tests of csfit_core.c, the DLL's
+ * pure core. Built and run by tools/csfit-test.sh with the host gcc; prints one line per check and
+ * exits non-zero when any fails. Expected sizes are written out by hand from the fit sizing formulas
+ * (the working is in the comment beside each). The battle bar's continuation
  * is tested by the checks named "bar: ..."; tools/csfit-test.sh also builds this file with
  * -DCSFIT_BAR_OFF as the negative control, where those checks, and only those, must fail. The
- * tall battle's left column end (design leg 18, D7) is tested by the checks named "col: ...",
+ * tall battle's left column end is tested by the checks named "col: ...",
  * with -DCSFIT_COL_OFF as their negative control in the same way. Every build defines CSFIT_TEST,
  * so the tests can set the end piece's expected fingerprint to their generated buffer's.
  *
@@ -288,7 +288,7 @@ static void test_map_640_to_1387(void)
     check(core_scale(5, 100, 0) == 5, "core_scale with no buffer size passes through");
 }
 
-/* The bar tests' buffer sizes: a 32:9 battle (1792 x 480, design leg 18 fact 9) drawn at the
+/* The bar tests' buffer sizes: a 32:9 battle (1792 x 480, as measured in the game) drawn at the
  * 5120 x 1440 client's 5116 x 1370, and a 21:9 one (1200 x 480) at 3440 x 1376. */
 #define BAR_BW 1792
 #define BAR_BH 480
@@ -319,7 +319,7 @@ static uint8_t bar_gen(uint32_t i)
     return (uint8_t)(1 + x % 255u);
 }
 
-/* The bar tests' palette: index 0 black, as the game's battle palette (leg 18 D1). */
+/* The bar tests' palette: index 0 black, as the game's battle palette. */
 static void bar_palette(uint32_t pal[256])
 {
     int i;
@@ -341,7 +341,7 @@ static uint8_t *bar_buffer(int32_t bw, int32_t bh, int gap)
 }
 
 /* core_bar_src at the band's edges, the wrap, the rows around the bar, a drawn pixel, a narrow
- * buffer (leg 18 D5). */
+ * buffer. */
 static void test_bar_src(void)
 {
     const int32_t B0 = CORE_BAR_END - CORE_BAR_PERIOD; /* 1175, the band's first column */
@@ -376,7 +376,7 @@ static void bar_dirty_is(int32_t bw, int32_t bh, int32_t sx, int32_t sy, int32_t
         check(r == 0 && a == -7 && b == -7 && c == -7 && d == -7, what);
 }
 
-/* D4: which dirty rectangles widen, and to what. */
+/* The bar's extra dirty rectangle ("D4" in the check messages): which rectangles widen, and how. */
 static void test_bar_dirty(void)
 {
     /* The whole buffer: every bar row, columns 1606..1791. */
@@ -401,10 +401,10 @@ static void test_bar_dirty(void)
     bar_dirty_is(5120, 480, -5, -5, 0x7ffffff0, 0x7ffffff0, 1, 1606, 394, 3514, 86);
 }
 
-/* The renderers with the bar: unchanged where D2 does not apply, the gap filled where it does. */
+/* The renderers with the bar: unchanged where the bar continuation does not apply, the gap filled where it does. */
 static void test_bar_render(void)
 {
-    /* FNV-1a of each renderer's output before leg 18 (csfit_core.c at commit 85f149b9, measured
+    /* FNV-1a of each renderer's output before the bar's continuation (csfit_core.c as of 2026-12-02, measured
      * 2026-12-02): 1200 x 480 -> 3440 x 1376, and 1792 x 480 (no empty pixel) -> 5116 x 1370. */
     static const uint32_t before[2][2] = { { 0x9e8b54c0u, 0x0fc8b1c9u }, { 0xa3be8f6au, 0x3c52769du } };
     static const int32_t sizes[2][4] = { { 1200, 480, 3440, 1376 }, { BAR_BW, BAR_BH, BAR_DW, BAR_DH } };
@@ -429,7 +429,7 @@ static void test_bar_render(void)
             uint8_t *pix = bar_buffer(bw, bh, 0);
             for (m = 0; m < 2; m++) {
                 modes[m](pix, bw, bw, bh, pal_old, d, dw, dh, 0, 0, bw, bh, &r, scratch);
-                snprintf(what, sizeof what, "bar: %s, %d x %d -> %d x %d is byte-identical to before leg 18", names[m], bw, bh, dw, dh);
+                snprintf(what, sizeof what, "bar: %s, %d x %d -> %d x %d is byte-identical to before 2026-12-02", names[m], bw, bh, dw, dh);
                 check(fnv(d, (size_t)dw * dh) == before[s][m], what);
             }
             free(pix);
@@ -445,7 +445,7 @@ static void test_bar_render(void)
             for (x = CORE_BAR_END; x < BAR_BW; x++)
                 filled[y * BAR_BW + x] = pix[y * BAR_BW + CORE_BAR_END - CORE_BAR_PERIOD + (x - CORE_BAR_END) % CORE_BAR_PERIOD];
         /* Sharp: every destination pixel past the bar's end shows the band's colour on a bar row
-         * (the negative control: without D2 these are black) and stays black above the bar. */
+         * (the negative control: without the bar continuation these are black) and stays black above the bar. */
         core_render_nearest(pix, BAR_BW, BAR_BW, BAR_BH, pal, d, BAR_DW, BAR_DH, 0, 0, BAR_BW, BAR_BH, &r);
         for (Y = 0; Y < BAR_DH; Y++) {
             int32_t row = (int32_t)((int64_t)Y * BAR_BH / BAR_DH);
@@ -474,7 +474,7 @@ static void test_bar_render(void)
         free(pix);
         free(filled);
     }
-    /* D4: change part of the band, render the dirty rectangle and core_bar_dirty's rectangle over
+    /* The bar's extra dirty rectangle: change part of the band, render the dirty rectangle and core_bar_dirty's rectangle over
      * the old picture: it equals a whole render of the changed buffer. Without the extra
      * rectangle it would not (so the extra rectangle is needed). */
     for (m = 0; m < 2; m++) {
@@ -506,7 +506,7 @@ static void test_bar_render(void)
 }
 
 /*
- * The tall battle's left column (design leg 18, D7). The tests use a generated 640-wide buffer,
+ * The tall battle's left column. The tests use a generated 640-wide buffer,
  * never the game's art: core_col_expect is set to the FNV-1a of the generated end piece, as the
  * DLL's CORE_COL_PIECE_FNV is that of the game's.
  */
@@ -543,10 +543,10 @@ static uint32_t col_piece_fnv(const uint8_t *p)
     return h;
 }
 
-/* D7 written out by hand on a copy of the buffer: the end piece (rows 1012..1022; in rows
- * 1012..1015 only columns 0..19 and 130..147) shown on the last rows, plain colours (65, the
- * border 63 in columns 141..145, 67 in column 147) between, the hex strokes and anything drawn
- * below the column left alone. */
+/* The left-column end piece ("D7" in the check messages) written out by hand on a copy of the
+ * buffer: the end piece (rows 1012..1022; in rows 1012..1015 only columns 0..19 and 130..147)
+ * shown on the last rows, plain colours (65, the border 63 in columns 141..145, 67 in column 147)
+ * between, the hex strokes and anything drawn below the column left alone. */
 static uint8_t *col_by_hand(const uint8_t *pix, int32_t bh)
 {
     uint8_t *out = malloc((size_t)COL_BW * bh);
@@ -564,7 +564,7 @@ static uint8_t *col_by_hand(const uint8_t *pix, int32_t bh)
     return out;
 }
 
-/* core_col_src and core_col_fill at the region's edges (leg 18 D7). */
+/* core_col_src and core_col_fill at the region's edges. */
 static void test_col_src(void)
 {
     check(core_col_src(10, 1101, 1102, 0) == 1022, "col: the last row of a 1102-row buffer shows the piece's last row 1022");
@@ -648,11 +648,11 @@ static void test_col_dirty(void)
     col_dirty_is(640, 1102, -5, -5, 0x7ffffff0, 0x7ffffff0, 1, 0, 1012, 148, 90);
 }
 
-/* The renderers with the column end: unchanged where D7 does not apply, the piece moved where it
+/* The renderers with the column end: unchanged where the left-column end piece does not apply, the piece moved where it
  * does, and kept fresh by core_col_dirty. */
 static void test_col_render(void)
 {
-    /* FNV-1a of each renderer's output before D7 (csfit_core.c at commit c8eedde1, measured
+    /* FNV-1a of each renderer's output before the left column's end (csfit_core.c as of 2026-12-02, measured
      * 2026-12-02 with this file's col_buffer): 640 x 1023 -> 1076 x 1720, 640 x 1102 -> 1076 x 1851. */
     static const uint32_t before[2][2] = { { 0xf885997bu, 0xdd44f40au }, { 0xfe2e5076u, 0x2480af13u } };
     static const int32_t sizes[2][2] = { { 1023, 1720 }, { 1102, 1851 } };
@@ -704,7 +704,7 @@ static void test_col_render(void)
         check(drawn > 0, "col: sharp, 640 x 1102: the pixels the game drew under the column still show");
         if (black)
             printf("     %d destination pixels under the column black\n", black);
-        /* Both looks: exactly the buffer with D7 written in by hand. */
+        /* Both looks: exactly the buffer with the left-column end piece written in by hand. */
         for (m = 0; m < 2; m++) {
             modes[m](pix, COL_BW, COL_BW, 1102, pal, d, COL_DW, 1851, 0, 0, COL_BW, 1102, &r, scratch);
             modes[m](hand, COL_BW, COL_BW, 1102, pal, e, COL_DW, 1851, 0, 0, COL_BW, 1102, &r, scratch);
@@ -783,8 +783,64 @@ static void test_timing(void)
     free(scratch);
 }
 
-int main(void)
+/*
+ * print_grid - for tools/fit-agree-test.sh, which checks that tools/fit-measure.py's copy of the
+ * fit sizing arithmetic agrees with this core. Prints, one case per line, plain integers:
+ *   size CW AH BW BH                    core_size over a grid of clients (and the guard sizes)
+ *   place CW AH BW BH DX DY DW DH S     core_place of that client's own buffer, and of the
+ *                                       640 x 480 menu, wherever core_place writes its outputs
+ *   span V B D D0 D1                    core_dest_span(V, 1, B, D), the fit sizing map of one pixel,
+ *                                       for every V below B, B 640 and 480, over a set of D
+ * The grid is fixed, so the output is the same on every run.
+ */
+static void print_grid(void)
 {
+    static const int32_t edges[] = {-1, 0, 1, 2, 3, 479, 480, 481, 639, 640, 641, 1199, 1200, 1201,
+                                    5119, 5120, 5121, 7680, 20000};
+    const int n_edges = (int)(sizeof edges / sizeof edges[0]);
+    int32_t cws[200], ahs[200];
+    int n_cw = 0, n_ah = 0;
+
+    for (int i = 0; i < n_edges; i++) {
+        cws[n_cw++] = edges[i];
+        ahs[n_ah++] = edges[i];
+    }
+    for (int32_t v = 200; v <= 5200; v += 53)
+        cws[n_cw++] = v;
+    for (int32_t v = 150; v <= 2600; v += 47)
+        ahs[n_ah++] = v;
+
+    for (int i = 0; i < n_cw; i++) {
+        for (int j = 0; j < n_ah; j++) {
+            int32_t cw = cws[i], ah = ahs[j], bw, bh, dx, dy, dw, dh, sc;
+            core_size(cw, ah, &bw, &bh);
+            printf("size %d %d %d %d\n", cw, ah, bw, bh);
+            if (core_place(cw, ah, bw, bh, &dx, &dy, &dw, &dh, &sc))
+                printf("place %d %d %d %d %d %d %d %d %d\n", cw, ah, bw, bh, dx, dy, dw, dh, sc);
+            if (core_place(cw, ah, 640, 480, &dx, &dy, &dw, &dh, &sc))
+                printf("place %d %d 640 480 %d %d %d %d %d\n", cw, ah, dx, dy, dw, dh, sc);
+        }
+    }
+    for (int32_t d = 1; d <= 5200; d += d < 700 ? 7 : 131) {
+        for (int32_t v = 0; v < 640; v++) {
+            int32_t d0, d1;
+            core_dest_span(v, 1, 640, d, &d0, &d1);
+            printf("span %d 640 %d %d %d\n", v, d, d0, d1);
+            if (v < 480) {
+                core_dest_span(v, 1, 480, d, &d0, &d1);
+                printf("span %d 480 %d %d %d\n", v, d, d0, d1);
+            }
+        }
+    }
+}
+
+/* With --grid, print the agreement grid (above) and run no checks; otherwise run every check. */
+int main(int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "--grid") == 0) {
+        print_grid();
+        return 0;
+    }
     test_sizes();
     test_snap();
     test_exactness();

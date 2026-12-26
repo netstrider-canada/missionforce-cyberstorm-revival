@@ -1,4 +1,4 @@
-/* The help opener's resources (MVIEWER2.EXE, design leg 20): its version block only.
+/* The help opener's resources (MVIEWER2.EXE): its version block only.
    Compiled by build.rs with windres, run inside resources/, and linked into the mviewer2 program
    alone. The numbers come from Cargo.toml, as in app.rc. A program with no version block is one
    of the features generic antivirus detections weigh (see app.rc). */

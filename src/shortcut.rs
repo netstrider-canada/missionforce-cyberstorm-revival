@@ -1,4 +1,4 @@
-//! The optional desktop shortcut to Revival (design leg 6, D6.4): a `.lnk` made with the
+//! The optional desktop shortcut to Revival: a `.lnk` made with the
 //! shell's own ShellLink object, so it behaves exactly like one the player made by hand.
 //! Windows only; COM must already be initialised on the calling thread (the UI thread does it).
 

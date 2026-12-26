@@ -1,5 +1,5 @@
-//! Revival's window: seven Win32 dialogs (design D3, leg 6 for Remove, leg 10 for Credits) driven
-//! one after another.
+//! Revival's window: seven Win32 dialogs driven one after another, plus the Mods pane that
+//! Settings holds as a child dialog in builds with a mod.
 //!
 //! Flow: Welcome is the hub. Each button closes it and opens one screen (Install, Settings,
 //! Play, Uninstall, Credits); when that screen closes, Welcome opens again with the install state
@@ -7,11 +7,11 @@
 //! ends the loop.
 //!
 //! - [`win`] holds the dialog framework and every Win32 wrapper.
-//! - [`welcome`], [`install_screen`], [`settings_screen`], [`play`], [`report_screen`] are the
-//!   screens, one file each.
+//! - [`welcome`], [`install_screen`], [`settings_screen`], [`play`], [`report_screen`], [`remove_screen`]
+//!   and [`credits_screen`] are the screens, one file each; [`mods_pane`] is Settings' Mods tab and [`banner`] Welcome's picture.
 //! - [`ids`] is the control-id table shared with `resources/ids.h`.
 //!
-//! Revival's own updates (design leg 12): when the player has turned the check on, a worker asks
+//! Revival's own updates: when the player has turned the check on, a worker asks
 //! GitHub once a day for the newest version at start-up and leaves any offer in [`App::update`]
 //! for Welcome to show. Updating swaps Revival's program and starts the new one with
 //! `--updated-from`; the new one deletes the old file and Welcome rebuilds the game folder when
@@ -27,6 +27,7 @@ mod banner;
 mod credits_screen;
 pub mod ids;
 mod install_screen;
+mod mods_pane;
 mod play;
 mod remove_screen;
 mod report_screen;
@@ -87,15 +88,15 @@ pub(crate) struct App {
     pub logger: Option<Logger>,
     /// Exit code of the last game run in this session, for the report's title.
     pub last_exit: Option<i32>,
-    /// The launcher's own music player, in a build with a track whose player started (leg 9).
+    /// The launcher's own music player, in a build with a track whose player started.
     pub music: Option<crate::music::Player>,
     /// Why the music is not playing although the player would want it, in plain words, for
-    /// Welcome's line (leg 9, section 9).
+    /// Welcome's line.
     pub music_failed: Option<String>,
-    /// The update check's findings (design leg 12).
+    /// The update check's findings.
     pub update: Arc<Mutex<UpdateShared>>,
     /// Set by [`App::refresh`] to the version of the older Revival that built the installed
-    /// game folder; Welcome rebuilds it and takes this (design leg 12, D8).
+    /// game folder; Welcome rebuilds it and takes this.
     pub needs_rebuild: Cell<Option<String>>,
     /// A rebuild for a new version failed in this session: Welcome says so and does not retry.
     pub rebuild_failed: Cell<bool>,
@@ -135,7 +136,7 @@ impl App {
                     }
                     self.settings = Some(s);
                     // An install whose game folder an older Revival built is rebuilt by this one
-                    // before Play (design leg 12, D8); not again in a session where that failed.
+                    // before Play; not again in a session where that failed.
                     let built_by = crate::install::recorded_version();
                     if !self.rebuild_failed.get() && built_by.as_deref().is_some_and(|v| v != crate::install::LAUNCHER_VERSION) {
                         self.needs_rebuild.set(built_by);
@@ -164,7 +165,7 @@ impl App {
         }
     }
 
-    /// Start the launcher's own music, when this build has a track (design leg 9, section 9):
+    /// Start the launcher's own music, when this build has a track:
     /// load the player, then play unless the player turned it off earlier. Every failure is a
     /// log line and Welcome's line, never a box.
     fn start_music(&mut self) {
@@ -264,7 +265,7 @@ fn another_copy_running() -> bool {
     let other = made.is_ok() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
     if other {
         // The mutex is the other copy's: let go of our handle, so it disappears when that copy
-        // ends (a copy started by an update waits for exactly that, design leg 12, D6).
+        // ends (a copy started by an update waits for exactly that).
         if let Ok(h) = made {
             // SAFETY: closing the handle just returned, exactly once.
             let _ = unsafe { CloseHandle(h) };
@@ -329,7 +330,7 @@ fn main_loop() {
                 }
             }
             welcome::Action::Play => {
-                // The music stops, its device closed, before the game starts (design leg 9, D7).
+                // The music stops, its device closed, before the game starts.
                 if let Some(m) = app.music.as_ref().filter(|m| m.playing()) {
                     m.stop();
                     app.info("music", "stopped for the game");
@@ -352,12 +353,12 @@ fn main_loop() {
                 }
             }
             welcome::Action::Manual => {
-                // The manual the player chose in Settings (design leg 22; Revival's window before
+                // The manual the player chose in Settings (Revival's window before
                 // any install). Online: the CyberStorm Museum's web copy in the browser, and only
                 // if no browser starts, the opener's offline routes. Otherwise the help opener,
                 // which the game's Help menu runs too, is started at the contents page: the
                 // installed game's, or before any install the bundled copy in Revival's data
-                // folder (leg 20's addendum of 2026-12-09, as the maintainer revised it). The opener tries
+                // folder. The opener tries
                 // Revival's window, the help viewer and the web copy in turn. When the opener
                 // cannot be started, the web copy opens here.
                 let choice = app.settings.as_ref().map_or(crate::settings::Manual::default(), |s| s.manual);
@@ -399,7 +400,7 @@ fn main_loop() {
                 }
             }
             welcome::Action::Restarting => {
-                // The new version is in place and started (design leg 12, D6); it takes over.
+                // The new version is in place and started; it takes over.
                 app.info("update", "the new version was started; this copy closes");
                 return;
             }
@@ -409,8 +410,8 @@ fn main_loop() {
     app.info("ui", "Revival closed");
 }
 
-/// The bundled manual copy for the Game manual button before any install (design leg 22, leg
-/// 20's addendum): `%LOCALAPPDATA%\CyberStormRevival\manual\`, every help file embedded in this
+/// The bundled manual copy for the Game manual button before any install:
+/// `%LOCALAPPDATA%\CyberStormRevival\manual\`, every help file embedded in this
 /// build (the opener and the WebView2 loader included), refreshed when a file there is missing or
 /// differs, and the help file's pages unpacked into `pages\` the same way. Errors when the build
 /// carries no offline help, `LOCALAPPDATA` is not set, or a file cannot be written.
@@ -423,7 +424,7 @@ fn bundled_manual() -> std::result::Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
-/// A copy started by an update: delete the old program left beside this one (design leg 12, D6).
+/// A copy started by an update: delete the old program left beside this one.
 fn finish_update(app: &App, old: &Path) {
     if update_check::delete_old(old, std::time::Duration::from_secs(10)) {
         app.info("update", &format!("updated to {}; the previous version's file was deleted", crate::install::LAUNCHER_VERSION));
@@ -432,7 +433,7 @@ fn finish_update(app: &App, old: &Path) {
     }
 }
 
-/// The lane test's hook (design leg 12, D14): offer the release in `folder` as if GitHub had
+/// The lane test's hook: offer the release in `folder` as if GitHub had
 /// found it. Every check of a real update still runs when the player presses Update.
 fn offer_folder(app: &App, folder: PathBuf) {
     match update_check::folder_version(&folder) {
@@ -444,7 +445,7 @@ fn offer_folder(app: &App, folder: PathBuf) {
     }
 }
 
-/// The update check at start-up (design leg 12, section 5): nothing at all unless the player
+/// The update check at start-up: nothing at all unless the player
 /// turned it on; then at most once a day, on a worker, one request to GitHub. A newer version is
 /// left in [`App::update`] and Welcome is told if it is open. Between checks, the newest version
 /// the last check saw is offered again.
@@ -510,8 +511,8 @@ pub(crate) fn plain_music_failure(why: &str) -> String {
     }
 }
 
-/// Record the player's answer to "Automatically check for new versions of Revival" (design leg
-/// 12, D10); a failure is a log line and a box, and the check simply stays as it was.
+/// Record the player's answer to "Automatically check for new versions of Revival" (Install's
+/// last page, or Settings): a failure is a log line and a box, and the check stays as it was.
 pub(crate) fn save_update_choice(app: &App, on: bool) {
     let mut c = Choice::load();
     if c.check == on {
@@ -527,7 +528,7 @@ pub(crate) fn save_update_choice(app: &App, on: bool) {
     }
 }
 
-/// Make the Desktop shortcut the player ticked on Install's Done page (design leg 8, section 7)
+/// Make the Desktop shortcut the player ticked on Install's Done page
 /// and record it so Remove can take it away. A shortcut of that name already there is left alone.
 fn make_shortcut(app: &App) {
     let made = desktop_dir().and_then(|desk| {
@@ -556,7 +557,7 @@ fn make_shortcut(app: &App) {
 }
 
 /// Register the common-control classes the templates use (progress bar, SysLink, and the tab
-/// control of Settings, design leg 22).
+/// control of Settings).
 fn init_common_controls() {
     let icc = INITCOMMONCONTROLSEX {
         dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
@@ -566,7 +567,7 @@ fn init_common_controls() {
     let _ = unsafe { InitCommonControlsEx(&icc) };
 }
 
-/// The primary monitor's current mode in pixels (design D6.1). The launcher is per-monitor
+/// The primary monitor's current mode in pixels. The launcher is per-monitor
 /// DPI aware, so these are real pixels, not scaled ones.
 pub(crate) fn screen_size() -> (u32, u32) {
     let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
@@ -606,7 +607,7 @@ pub(crate) fn documents_dir() -> Result<PathBuf> {
     known_folder(&FOLDERID_Documents, "Documents")
 }
 
-/// Folders Remove must never remove or treat as Revival's (design leg 6, D6.5): the user's
+/// Folders Remove must never remove or treat as Revival's: the user's
 /// profile, Desktop and Documents, the local and roaming app-data folders, Windows, the
 /// Program Files folders and ProgramData.
 pub(crate) fn protected_folders() -> Vec<PathBuf> {
@@ -618,13 +619,4 @@ pub(crate) fn protected_folders() -> Vec<PathBuf> {
     v.extend(desktop_dir().ok());
     v.extend(documents_dir().ok());
     v
-}
-
-/// An exit code as the user sees it, with the hex form Windows crash codes are known by.
-pub(crate) fn exit_code_text(code: i32) -> String {
-    if code < 0 || code > 0xFFFF {
-        format!("{code} (0x{:08X})", code as u32)
-    } else {
-        code.to_string()
-    }
 }

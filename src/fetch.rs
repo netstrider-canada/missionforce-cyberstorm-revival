@@ -1,5 +1,5 @@
-//! Revival's downloads: Sierra's update file (design leg 7, section 2.2), only when the player
-//! ticks the update box, and Revival's own new version from GitHub (design leg 12), only when the
+//! Revival's downloads: Sierra's update file, only when the player
+//! ticks the update box, and Revival's own new version from GitHub, only when the
 //! player turned on the version check and pressed Update. The rules below are written for
 //! Sierra's file; [`Spec`] carries the same rules for any download (its allowed hosts, its exact
 //! size or a size cap, and its fingerprint when known), and [`download_spec`] applies them.
@@ -54,7 +54,7 @@ pub fn user_agent() -> String {
 }
 
 /// Why the update file could not be had. Each turns into one of the Install screen's messages
-/// (design section 4.1) through [`Failure::message`].
+/// through [`Failure::message`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     /// No connection could be made at all (no network, the name did not resolve).
@@ -62,8 +62,8 @@ pub enum Failure {
     /// The Internet Archive was reached but refused, timed out, or sent us elsewhere; the text
     /// is the plain reason.
     Archive(String),
-    /// GitHub was reached but refused, timed out, or sent us elsewhere (Revival's own update,
-    /// design leg 12); the text is the plain reason.
+    /// GitHub was reached but refused, timed out, or sent us elsewhere (Revival's own
+    /// update); the text is the plain reason.
     GitHub(String),
     /// The download's size or fingerprint is not Sierra's file.
     WrongFile,
@@ -144,7 +144,7 @@ pub enum Hosts {
     /// `archive.org` and its subdomains (Sierra's update).
     ArchiveOrg,
     /// `github.com` and any subdomain of `githubusercontent.com`, where GitHub serves release
-    /// files (Revival's own update, design leg 12, fact 2).
+    /// files (Revival's own update).
     GitHub,
 }
 
@@ -193,7 +193,7 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// Sierra's update file: its fixed address, size and fingerprint (design leg 7).
+    /// Sierra's update file: its fixed address, size and fingerprint.
     pub fn sierra() -> Spec {
         Spec {
             url: UPDATE_URL.into(),
@@ -905,7 +905,7 @@ mod tests {
         assert!(Failure::Archive("x".into()).message().contains("(x)"));
     }
 
-    /// The Windows transport's negative test (design 4.4): a name that cannot resolve fails
+    /// The Windows transport's negative test: a name that cannot resolve fails
     /// quickly with the no-network words. Runs in the Windows build under Wine.
     #[cfg(windows)]
     #[test]

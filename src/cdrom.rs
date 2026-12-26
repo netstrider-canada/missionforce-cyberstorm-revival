@@ -1,7 +1,7 @@
 //! The CD drive: finds the CyberStorm disc, reads its table of contents, and reads the music
 //! tracks as raw CD audio.
 //!
-//! Ported from the PowerShell/C# rip proven on the Windows test PC on 2026-11-17 (`rip-audio.ps1`: three
+//! Ported from the PowerShell/C# rip proven on the Windows test PC on 2026-11-17 (`tools/pc/rip-audio.ps1`: three
 //! audio tracks, zero retries): the drive is opened as `\\.\X:` with read access and read+write
 //! sharing; the table of contents comes from IOCTL_CDROM_READ_TOC (0x24000) into an 804-byte
 //! CDROM_TOC; audio comes from IOCTL_CDROM_RAW_READ (0x2403E) with a RAW_READ_INFO naming

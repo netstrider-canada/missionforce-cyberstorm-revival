@@ -1,5 +1,5 @@
-//! Hand-written bindings for the ten libxmp-lite 4.7.4 calls the launcher music uses (design
-//! leg 9, section 4), mirroring `vendor/libxmp-lite/include/libxmp-lite/xmp.h`. The context is
+//! Hand-written bindings for the ten libxmp-lite 4.7.4 calls the launcher music uses,
+//! mirroring `vendor/libxmp-lite/include/libxmp-lite/xmp.h`. The context is
 //! created, used and freed on one thread only.
 #![allow(non_camel_case_types)]
 

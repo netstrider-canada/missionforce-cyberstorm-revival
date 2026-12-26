@@ -1,9 +1,24 @@
+<#
+.SYNOPSIS
+Copy the CyberStorm CD, untouched, into the game copy's cd-pristine folder, and hash it.
+.DESCRIPTION
+Run on Windows with the CD in a drive. Copies every file with robocopy, writes cd-pristine.sha256 beside the folder,
+prints the hashes of the key files and the disc's table of contents. The result is the cd-pristine/ folder the
+game tier reads (tools/game-dir.sh); copy it to the Linux machine's CYBERSTORM_GAME_DIR. Nothing here goes into the repo.
+.PARAMETER Drive
+The CD drive's letter with its colon (default G:).
+.PARAMETER Dest
+Where the copy goes (default cd-pristine under CYBERSTORM_GAME_DIR, else under games\cyberstorm in your home folder).
+.EXAMPLE
+pwsh tools/pc/copy-cd.ps1 -Drive D: -Dest C:\cyberstorm\cd-pristine
+#>
+param([string]$Drive = 'G:', [string]$Dest = (Join-Path $(if ($env:CYBERSTORM_GAME_DIR) { $env:CYBERSTORM_GAME_DIR } else { Join-Path $HOME 'games\cyberstorm' }) 'cd-pristine'))
 $ErrorActionPreference = 'Continue'
-$dest = 'E:\games\cyberstorm\cd-pristine'
+$dest = $Dest
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-"--- ver.txt ---"; Get-Content G:\ver.txt
+"--- ver.txt ---"; if (Test-Path "$Drive\ver.txt") { Get-Content "$Drive\ver.txt" } else { "(none on this disc; the Extra CD has none)" }
 "--- robocopy ---"
-robocopy G:\ $dest /E /COPY:DT /R:2 /W:2 /NP /NFL /NDL | Select-Object -Last 12
+robocopy "$Drive\" $dest /E /COPY:DT /R:2 /W:2 /NP /NFL /NDL | Select-Object -Last 12
 "--- hashes ---"
 $files = Get-ChildItem $dest -Recurse -File
 $files | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($dest.Length+1))" } | Set-Content "$dest\..\cd-pristine.sha256"
@@ -33,4 +48,4 @@ public static class Cd {
       sb.AppendLine("track " + tn + (tn==0xAA?" (leadout)":"") + " " + ((ctl & 4)!=0 ? "DATA " : "AUDIO") + " at " + buf[o+5] + ":" + buf[o+6].ToString("00") + "." + buf[o+7].ToString("00")); }
     return sb.ToString(); } }
 '@
-[Cd]::Toc('G:')
+[Cd]::Toc($Drive)

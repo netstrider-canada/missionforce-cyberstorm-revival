@@ -9,17 +9,17 @@
 | libxmp-lite | 4.7.4 | https://github.com/libxmp/libxmp/releases/download/libxmp-4.7.4/libxmp-lite-4.7.4.tar.gz | d4b6108b6e8c7ecc106403bc4bab28fb46686867a7b5247567371ad557634c12 (checked 2026-11-19) | MIT (README, LICENSE section; copied to LICENSE). `src/md5.c` and `src/loaders/itsex.c` say they are public domain |
 
 ogg-winmm is built as a separate 32-bit DLL (renamed WINMX.DLL) and placed beside the game; it
-is not linked into the launcher. Its prebuilt `libs/*.a` are not committed (the workspace ignores `*.a`):
+is not linked into the launcher. Its prebuilt `libs/*.a` are not committed (`*.a` is ignored):
 the build makes its own from the libogg and libvorbis sources here, and only
-`tools/build-ogg-winmm.sh`'s comparison mode needs the upstream copies. libogg and libvorbis are linked statically into the launcher
-for encoding the ripped tracks.
+`tools/build-ogg-winmm.sh`'s comparison mode needs the upstream copies. libogg and libvorbis are
+built into the launcher itself (linked statically) to encode the ripped tracks.
 
 rtptool is linked into the launcher as a library (its "cli" feature off, so clap and its binary
-are never built) to read Sierra's official 1.1 update data (src/update.rs, design leg 7). Its own
-tests run with `cargo test --manifest-path vendor/rtptool/Cargo.toml --no-default-features`.
+are never built) to read Sierra's official 1.1 update data (src/update.rs). Its own tests run
+with `cargo test --manifest-path vendor/rtptool/Cargo.toml --no-default-features`.
 
-libxmp-lite plays the launcher's own music (design leg 9). It is compiled into Revival only when a
-track is given at build time (`CYBERSTORM_LAUNCHER_MUSIC`); a build without one carries none of it.
+libxmp-lite plays the launcher's own music. It is compiled into Revival only when a track is
+given at build time (`CYBERSTORM_LAUNCHER_MUSIC`); a build without one carries none of it.
 Only `src/`, `src/loaders/`, `include/libxmp-lite/xmp.h`, `README` and `Changelog` are kept from the
 tarball; its build systems, tests and Android files are left out. `LICENSE` is the README's LICENSE
 section, copied unedited so the release's notices can read it as a file.

@@ -1,6 +1,10 @@
 MISSIONFORCE: CYBERSTORM REVIVAL {version}
 
-Copyright (c) 2026 netstrider-canada. Free and open-source software under the MIT licence (its full text is the first licence below). Source, help and problem reports: https://github.com/netstrider-canada/missionforce-cyberstorm-revival
+Copyright (c) 2026 the CyberStorm Revival team. This covers Revival's own code and text. It does not cover the game itself (Dynamix and Sierra's), the music (Jeroen Tel's, used with his permission), the manual (mj.Jernigan's, under GPL-3), the icon and banner art (Lorc's and Rawdanitsu's), or the open-source code listed below, which each keep their own licence. Free and open-source software under the MIT licence (its full text is the first licence below). Source, help and problem reports: https://github.com/netstrider-canada/missionforce-cyberstorm-revival
+
+THE REVIVAL TEAM
+
+lordcorgo, Eschaton, netstrider-canada
 
 NOT SIERRA'S, NOT ACTIVISION'S, NOT GOG'S
 
@@ -16,7 +20,11 @@ The optional 1.1 update is Sierra's own CSTORM11.EXE, kept by the Internet Archi
 
 THANKS
 
-Revival follows on from RBXIT by mj.Jernigan (juanitogan), https://github.com/juanitogan/rbxit, the patch that fixed CyberStorm first. His write-ups of the sound formats and the save crash showed the way, and there would be no Revival without his work. Revival ships his rebuilt English manual unchanged, under its GPL-3 licence, and displays it in Revival's own manual window. Thank you, Matt, for being so open to sharing. The GOG forum, DxWnd and CyberStorm Museum communities, for the resolution behaviour and the game's own help text; the Museum's web copy of the manual (https://www.corgo.org/cs-help/) is what the CyberStorm Museum manual choice opens.
+{modlayer}The mod loader is lordcorgo's, under Revival's MIT licence.
+
+Revival follows on from RBXIT by mj.Jernigan (juanitogan), https://github.com/juanitogan/rbxit, the patch that fixed CyberStorm first. His write-ups of the sound formats and the save crash showed the way, and there would be no Revival without his work. Revival ships his rebuilt English manual unchanged, under its GPL-3 licence, and displays it in Revival's own manual window. Thank you, Matt, for being so open to sharing. The GOG forum, DxWnd and CyberStorm Museum communities, for the resolution behaviour and the game's own help text; the Museum's web copy of the manual (https://opencyberstorm.net/original/help/) is what the CyberStorm Museum manual choice opens.
+
+Thanks to the players who reported problems and helped make Revival better: supeab (playing as the Cybrids) and Frazzer3494 (the European CD).
 
 Playing as the Cybrids started with other people's work. supeab suggested it and pointed me to the fan notes. Thank you!
 

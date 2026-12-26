@@ -1,4 +1,4 @@
-//! The launcher's own music (design leg 9): a tracker module, given at build time, played quietly
+//! The launcher's own music: a tracker module, given at build time, played quietly
 //! behind Revival's own screens and stopped before the game starts. It never touches the game or
 //! the game's music.
 //!
@@ -22,7 +22,7 @@ mod player;
 #[cfg(all(windows, launcher_music))]
 pub use player::Player;
 
-/// The libxmp master volume, 0..100: quiet, under the desktop's own sounds (design D3).
+/// The libxmp master volume, 0..100: quiet, under the desktop's own sounds.
 pub const VOLUME: i32 = 35;
 /// Samples per second, 16-bit signed stereo.
 pub const RATE: u32 = 44_100;
@@ -194,8 +194,8 @@ mod tests {
     }
 
     /// Under Wine with no sound device (the test prefix): the player starts, playing fails in
-    /// plain words naming waveOutOpen, and stopping and dropping return at once (design leg 9,
-    /// section 14; real playback is music-test.sh's job).
+    /// plain words naming waveOutOpen, and stopping and dropping return at once
+    /// (real playback is music-test.sh's job).
     #[cfg(all(windows, launcher_music))]
     #[test]
     fn with_no_device_the_player_fails_quietly() {
@@ -210,7 +210,7 @@ mod tests {
     }
 
     /// The vendored library plays the embedded file: one second of audio, every call succeeding
-    /// and some of it not silence (design leg 9, section 14).
+    /// and some of it not silence.
     #[cfg(launcher_music)]
     #[test]
     fn decode_smoke() {

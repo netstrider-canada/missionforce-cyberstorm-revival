@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # build-csfit.sh - build CSFIT.DLL, Revival's 32-bit fit-zoom helper the launcher installs beside
-# the game (design leg 14, D3: docs/investigation/leg14-fit-zoom.md), from csfit/ (MIT, ours).
+# the game, from csfit/ (MIT, ours).
 #
 # Output (relative to the crate):
 #   target/csfit/CSFIT.DLL    the DLL
@@ -9,17 +9,21 @@
 #
 # Exact build command (what this script runs):
 #   i686-w64-mingw32-gcc -O2 -std=gnu99 -static-libgcc -s -shared \
-#       -Wl,--enable-stdcall-fixup,--gc-sections,--no-insert-timestamp \
+#       -Wl,--enable-stdcall-fixup,--gc-sections,--no-insert-timestamp,--image-base=0x65140000 \
 #       -nostdlib -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables -Wl,-e,_DllMainCRTStartup@12 -Wall -Wextra -Werror \
 #       -o target/csfit/CSFIT.DLL csfit/csfit.c csfit/csfit_core.c csfit/csfit.def \
 #       -lkernel32 -luser32 -lgdi32 -lgcc
 # The flags are those of tools/build-ogg-winmm.sh, plus three so the DLL imports only KERNEL32,
-# USER32 and GDI32 (D3): -nostdlib (no C runtime, so no msvcrt.dll import and no startup code),
+# USER32 and GDI32: -nostdlib (no C runtime, so no msvcrt.dll import and no startup code),
 # its own entry point, and -fno-tree-loop-distribute-patterns (so gcc does not turn the DLL's own
 # copy loops into calls to the C library); -fno-asynchronous-unwind-tables leaves out unwind
 # tables nothing reads (no C++ and no debugger is involved). libgcc is linked statically for 64-bit division.
-# --no-insert-timestamp keeps the link time out of the header, so the DLL is byte-identical from
-# build to build; the script prints its SHA-256.
+# --no-insert-timestamp keeps the link time out of the header, and --image-base fixes the load
+# address: without it MinGW's ld picks one from a hash of the output file's full path, so the
+# bytes changed with the folder the repo sits in (2026-12-18, found when the code was built from
+# another folder). 0x65140000 is the address the recorded builds had, so the hash is unchanged. Together
+# they make the DLL byte-identical from build to build and folder to folder; the script prints
+# its SHA-256.
 #
 # Needs: i686-w64-mingw32-gcc, -objdump (mingw-w64), sha256sum.
 
@@ -33,7 +37,7 @@ OBJDUMP=i686-w64-mingw32-objdump
 mkdir -p "$OUT"
 echo "== CSFIT.DLL (32-bit)"
 (cd "$CRATE/csfit" && $CC -O2 -std=gnu99 -static-libgcc -s -shared \
-    -Wl,--enable-stdcall-fixup,--gc-sections,--no-insert-timestamp \
+    -Wl,--enable-stdcall-fixup,--gc-sections,--no-insert-timestamp,--image-base=0x65140000 \
     -nostdlib -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables -Wl,-e,_DllMainCRTStartup@12 -Wall -Wextra -Werror \
     -o "$OUT/CSFIT.DLL" csfit.c csfit_core.c csfit.def \
     -lkernel32 -luser32 -lgdi32 -lgcc)
@@ -54,6 +58,6 @@ for d in $IMPORTS; do
 done
 EXPORTS="$($OBJDUMP -p "$OUT/CSFIT.DLL" | sed -n '/\[Ordinal\/Name Pointer\] Table/,/^$/p')"
 for f in fit_size fit_place fit_blit fit_scale_x fit_scale_y fit_movie; do
-    if echo "$EXPORTS" | grep -qE "\] $f\$"; then echo "  exported: $f"; else echo "  MISSING:  $f"; bad=1; fi
+    if echo "$EXPORTS" | grep -qE "^[[:space:]]*\[ *[0-9]+\].*[[:space:]]$f\$"; then echo "  exported: $f"; else echo "  MISSING:  $f"; bad=1; fi
 done
 exit $bad

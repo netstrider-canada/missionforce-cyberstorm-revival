@@ -5,6 +5,9 @@
 //!
 //! Cross-compiling from Linux: `.cargo/config.toml` points `CC_x86_64_pc_windows_gnu` at
 //! `x86_64-w64-mingw32-gcc`; windres is `x86_64-w64-mingw32-windres` (override with WINDRES).
+//! On a Windows build machine with MSYS2's MinGW-w64, which has the compiler under that name but
+//! `windres` and `ar` only under their plain names, the plain names are used when the prefixed
+//! ones are not on PATH ([`c_build`], [`cross_tool`]); on Linux nothing changes.
 //!
 //! The libvorbis file list is `libvorbis_la_SOURCES` plus `libvorbisenc_la_SOURCES` from
 //! `vendor/libvorbis/lib/Makefile.am` (vorbisfile, the decoder convenience library, is not
@@ -12,12 +15,12 @@
 //! `vendor/libogg/src/Makefile.am`. `tools/cross-check.sh` compiles the same lists for a host
 //! test, so keep the two in step.
 //!
-//! The launcher's own music (design leg 9) is the one piece built for every target: when
+//! The launcher's own music is the one piece built for every target: when
 //! `CYBERSTORM_LAUNCHER_MUSIC` names a module file with its sidecar `<file>.toml`, [`music`]
 //! checks the pair, compiles the vendored libxmp-lite, turns on `cfg(launcher_music)` and hands
 //! the credit to the crate as compile-time environment variables. Unset, nothing of it is built.
 //!
-//! The Credits screen's text (design leg 10) is composed here too, for every target, by
+//! The Credits screen's text is composed here too, for every target, by
 //! [`credits`]: `resources/credits.txt` followed by every licence in full, written to
 //! `OUT_DIR/CREDITS-AND-LICENCES.txt`. The exe embeds that file and the release copies it into
 //! the zip, so the screen and the zip can never disagree.
@@ -26,6 +29,12 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+// The build's pure rules (no files, no environment), shared with the library's test build so
+// the host `cargo test` checks them.
+#[path = "src/build_rules.rs"]
+mod build_rules;
+use build_rules::{Sidecar, join_paragraphs};
 
 /// libogg sources (vendor/libogg/src/Makefile.am, libogg_la_SOURCES, .c files only).
 const OGG_SOURCES: &[&str] = &["bitwise.c", "framing.c"];
@@ -69,7 +78,7 @@ const XMP_LOADERS: &[&str] = &[
 
 /// Other people's work in Revival: (name, where it is from and what it does here, licence file).
 /// Revival's own licence comes first. The order is the order on the Credits screen and in the
-/// release's CREDITS-AND-LICENCES.txt (design leg 10, D5). libxmp-lite is added only in a build
+/// release's CREDITS-AND-LICENCES.txt. libxmp-lite is added only in a build
 /// with a track (it is compiled in only then).
 const NOTICES: &[(&str, &str, &str)] = &[
     ("MissionForce: CyberStorm Revival", "https://github.com/netstrider-canada/missionforce-cyberstorm-revival (this program; MIT licence)", "LICENSE"),
@@ -92,22 +101,18 @@ const NOTICES: &[(&str, &str, &str)] = &[
 const XMP_NOTICE: (&str, &str, &str) =
     ("libxmp-lite 4.7.4", "https://github.com/libxmp/libxmp (built into Revival to play its own music)", "vendor/libxmp-lite/LICENSE");
 
-/// The launcher music's credit from its sidecar (design leg 9, section 6).
-struct Sidecar {
-    title: String,
-    artist: String,
-    link: String,
-    licence: String,
-}
-
 fn main() {
     let target = env::var("TARGET").unwrap_or_default();
     println!("cargo:rerun-if-changed=build.rs");
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let sidecar = music(&root, &target);
-    credits(&root, &out, sidecar.as_ref());
+    // The mod loader's credit is in a build that carries the loader (see modlayer below).
+    credits(&root, &out, sidecar.as_ref(), root.join("resources/injector.dll").is_file());
     let with_music = sidecar.is_some();
+    // The mod layer is decided for every target, so a host build of the tests in a copy with the
+    // loader present can carry it too; it compiles nothing.
+    modlayer(&root);
     if !target.contains("windows") {
         return;
     }
@@ -125,7 +130,7 @@ fn main() {
     // only forwards, so the shim comes first, then vorbis (which it calls), then ogg (which
     // both call).
     println!("cargo:rerun-if-changed={}", root.join("src/wav2ogg.c").display());
-    cc::Build::new()
+    c_build()
         .include(ogg.join("include"))
         .include(&gen_include)
         .include(vorbis.join("include"))
@@ -136,7 +141,7 @@ fn main() {
         .compile("wav2ogg");
 
     // libvorbis + vorbisenc (no vorbisfile)
-    cc::Build::new()
+    c_build()
         .include(ogg.join("include"))
         .include(&gen_include)
         .include(vorbis.join("include"))
@@ -146,7 +151,7 @@ fn main() {
         .compile("vorbis");
 
     // libogg
-    cc::Build::new()
+    c_build()
         .include(ogg.join("include"))
         .include(&gen_include)
         .files(OGG_SOURCES.iter().map(|f| ogg.join("src").join(f)))
@@ -159,7 +164,7 @@ fn main() {
     help(&root);
 }
 
-/// The launcher's own music (design leg 9, section 6). `CYBERSTORM_LAUNCHER_MUSIC` unset or
+/// The launcher's own music. `CYBERSTORM_LAUNCHER_MUSIC` unset or
 /// empty: nothing happens and the crate compiles its no-music stubs; returns false. Set: the
 /// module file and its sidecar `<file>.toml` must both exist, the sidecar must give `title`,
 /// `artist`, `link`, `sha256` and `licence` (one line each, none empty), the file must be an XM
@@ -168,7 +173,6 @@ fn main() {
 /// on, the path and the credit handed to the crate as `REVIVAL_MUSIC_*`, and the credit returned
 /// (for the Credits text; its presence also makes windres draw Welcome's Music row).
 fn music(root: &Path, target: &str) -> Option<Sidecar> {
-    use sha2::{Digest, Sha256};
     println!("cargo:rustc-check-cfg=cfg(launcher_music)");
     println!("cargo:rerun-if-env-changed=CYBERSTORM_LAUNCHER_MUSIC");
     let file = match env::var_os("CYBERSTORM_LAUNCHER_MUSIC") {
@@ -181,21 +185,12 @@ fn music(root: &Path, target: &str) -> Option<Sidecar> {
     let bytes = fs::read(&file).unwrap_or_else(|e| panic!("the launcher music {} could not be read: {e}", file.display()));
     let text = fs::read_to_string(&sidecar)
         .unwrap_or_else(|e| panic!("the launcher music's sidecar {} could not be read: {e}", sidecar.display()));
-    let table: toml::Table = text.parse().unwrap_or_else(|e| panic!("{} is not valid TOML: {e}", sidecar.display()));
-    let key = |k: &str| -> String {
-        let v = table.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-        assert!(!v.is_empty(), "{} has no {k} (title, artist, link, sha256 and licence are all needed)", sidecar.display());
-        assert!(!v.contains('\n'), "{}: {k} must be one line", sidecar.display());
-        v
-    };
-    let (title, artist, link, sha, licence) = (key("title"), key("artist"), key("link"), key("sha256"), key("licence"));
-    assert!(bytes.starts_with(b"Extended Module: "), "{} is not an XM module (it does not start with \"Extended Module: \")", file.display());
-    let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-    assert!(got == sha.to_lowercase(), "{} is not the file the sidecar describes (SHA-256 {got}, the sidecar says {sha})", file.display());
+    let credit = build_rules::parse_sidecar(&text, &sidecar.display().to_string()).unwrap_or_else(|e| panic!("{e}"));
+    build_rules::check_music(&bytes, &credit.sha256, &file.display().to_string()).unwrap_or_else(|e| panic!("{e}"));
 
     let xmp = root.join("vendor/libxmp-lite");
     println!("cargo:rerun-if-changed={}", xmp.display());
-    let mut build = cc::Build::new();
+    let mut build = c_build();
     build
         .include(xmp.join("include/libxmp-lite"))
         .include(xmp.join("src"))
@@ -212,45 +207,27 @@ fn music(root: &Path, target: &str) -> Option<Sidecar> {
     }
     println!("cargo:rustc-cfg=launcher_music");
     println!("cargo:rustc-env=REVIVAL_MUSIC_FILE={}", file.canonicalize().unwrap_or(file.clone()).display());
-    println!("cargo:rustc-env=REVIVAL_MUSIC_TITLE={title}");
-    println!("cargo:rustc-env=REVIVAL_MUSIC_ARTIST={artist}");
-    println!("cargo:rustc-env=REVIVAL_MUSIC_LINK={link}");
-    println!("cargo:rustc-env=REVIVAL_MUSIC_LICENCE={licence}");
-    Some(Sidecar { title, artist, link, licence })
+    println!("cargo:rustc-env=REVIVAL_MUSIC_TITLE={}", credit.title);
+    println!("cargo:rustc-env=REVIVAL_MUSIC_ARTIST={}", credit.artist);
+    println!("cargo:rustc-env=REVIVAL_MUSIC_LINK={}", credit.link);
+    println!("cargo:rustc-env=REVIVAL_MUSIC_LICENCE={}", credit.licence);
+    Some(credit)
 }
 
-/// Compose the Credits text (design leg 10, section 6): `resources/credits.txt` with `{version}`
-/// filled in and its `{music}` paragraphs kept only with a track (C7), then one block per piece
-/// of other people's work with its licence file, paragraphs joined into single lines (C6), then
+/// Compose the Credits text: `resources/credits.txt` with `{version}`
+/// filled in, its `{music}` paragraphs kept only with a track and its `{modlayer}` ones only with
+/// the mod loader, then one block per piece
+/// of other people's work with its licence file, paragraphs joined into single lines, then
 /// the music's own block with a track. Written to `OUT_DIR/CREDITS-AND-LICENCES.txt` and handed
 /// to the crate as `REVIVAL_CREDITS_FILE`. Anything missing or malformed stops the build.
-fn credits(root: &Path, out: &Path, music: Option<&Sidecar>) {
+fn credits(root: &Path, out: &Path, music: Option<&Sidecar>, modlayer: bool) {
     let head_path = root.join("resources/credits.txt");
     println!("cargo:rerun-if-changed={}", head_path.display());
     let head = fs::read_to_string(&head_path).unwrap_or_else(|e| panic!("{} could not be read: {e}", head_path.display()));
     assert!(head.contains("{version}"), "{} has no {{version}}", head_path.display());
     assert!(!head.contains('\t') && !head.contains('\r'), "{} must use LF line ends and no tabs", head_path.display());
     let version = env::var("CARGO_PKG_VERSION").unwrap();
-    let mut text = String::new();
-    let mut skip_blank = false;
-    for line in head.replace("{version}", &version).lines() {
-        if let Some(rest) = line.strip_prefix("{music}") {
-            if music.is_some() {
-                text.push_str(rest);
-                text.push('\n');
-            } else {
-                skip_blank = true; // drop the paragraph and the blank line after it
-            }
-            continue;
-        }
-        if skip_blank && line.is_empty() {
-            skip_blank = false;
-            continue;
-        }
-        skip_blank = false;
-        text.push_str(line);
-        text.push('\n');
-    }
+    let mut text = build_rules::credits_head(&head, &version, music.is_some(), modlayer);
     let mut notices: Vec<(&str, &str, &str)> = NOTICES.to_vec();
     if music.is_some() {
         notices.push(XMP_NOTICE);
@@ -270,50 +247,6 @@ fn credits(root: &Path, out: &Path, music: Option<&Sidecar>) {
     println!("cargo:rustc-env=REVIVAL_CREDITS_FILE={}", file.display());
 }
 
-/// A licence file with each paragraph's lines joined by single spaces, so a wrapping text box
-/// shows it without breaking at the file's own line ends (design leg 10, C6). A line starts a new
-/// line of its own when the line before it is blank, when it starts a list item (`-`, `*`, `1.`,
-/// `a)`), or when it is indented differently from the line before (a centred heading, a
-/// signature). No word changes: only line ends inside a paragraph become spaces.
-fn join_paragraphs(licence: &str) -> String {
-    fn starts_item(t: &str) -> bool {
-        let t = t.trim_start();
-        if t.starts_with("- ") || t.starts_with("* ") || t.starts_with("o ") {
-            return true;
-        }
-        let first: String = t.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-        let after = &t[first.len()..];
-        !first.is_empty() && first.len() <= 3 && (after.starts_with(". ") || after.starts_with(") "))
-    }
-    let mut out = String::new();
-    let mut prev_blank = true;
-    let mut prev_indent = 0;
-    for raw in licence.replace('\r', "").lines() {
-        let line = raw.trim_end();
-        if line.is_empty() {
-            prev_blank = true;
-            continue;
-        }
-        let indent = line.len() - line.trim_start().len();
-        // An indented line starts its own line unless it continues an equally indented one
-        // (a list item's wrapped lines in the GPL); a centred heading never joins the next.
-        let new_line = prev_blank || starts_item(line) || (indent > 0 && indent != prev_indent);
-        prev_indent = indent;
-        if new_line {
-            if !out.is_empty() {
-                // A paragraph keeps its blank line before it; a line inside one does not.
-                out.push_str(if prev_blank { "\n\n" } else { "\n" });
-            }
-            out.push_str(line.trim_start());
-        } else {
-            out.push(' ');
-            out.push_str(line.trim_start());
-        }
-        prev_blank = false;
-    }
-    out.trim_end().to_string()
-}
-
 /// The CD-audio DLL (WINMX.DLL, built by tools/build-ogg-winmm.sh and copied to `resources/` by
 /// tools/release.sh) is embedded in the launcher when the file is present at build time:
 /// `install.rs` includes it under `cfg(winmx_embedded)`. A build without it reads the DLL from
@@ -328,7 +261,7 @@ fn winmx(root: &Path) {
 }
 
 /// The fit-zoom helper DLL (CSFIT.DLL, built by tools/build-csfit.sh, which copies it to
-/// `resources/`; design leg 14, D3) is embedded in the launcher when the file is present at build
+/// `resources/`) is embedded in the launcher when the file is present at build
 /// time, exactly as WINMX.DLL is: `install.rs` includes it under `cfg(csfit_embedded)`. A build
 /// without it reads `target/csfit/CSFIT.DLL` or the DLL beside the launcher at run time.
 fn csfit(root: &Path) {
@@ -340,16 +273,108 @@ fn csfit(root: &Path) {
     }
 }
 
-/// mj.Jernigan's rebuilt help file, release r7 (design leg 20). Phase 1 ships it unchanged, so
+/// The mod layer's loader (injector.dll, built by tools/build-modlayer.sh from vendor/cs-merger,
+/// which copies it to `resources/`) is embedded in the launcher when the file is
+/// present at build time: `install.rs` includes it under `cfg(modlayer_embedded)`. A build
+/// without it, which is every public build, installs no mod layer and never looks for the file
+/// at run time. tools/release.sh refuses to build a release while the file is present.
+///
+/// The mods: `resources/mods/` holds `<name>.dll` and its description
+/// `<name>.toml` for each mod tools/build-modlayer.sh was asked to embed (`--embed-mod`). They
+/// are listed in `OUT_DIR/modlayer_mods.rs`, which `install.rs` includes, only when the loader is
+/// embedded too; otherwise the list is empty and no byte of a mod is in the launcher. A file
+/// there without its pair, or with a name that is not plain, stops the build.
+///
+/// Run for every target (it compiles nothing), so the host tests of a copy with the
+/// loader present build the game with it as the launcher would.
+fn modlayer(root: &Path) {
+    println!("cargo:rustc-check-cfg=cfg(modlayer_embedded)");
+    let dll = root.join("resources/injector.dll");
+    println!("cargo:rerun-if-changed={}", dll.display());
+    let embedded = dll.is_file();
+    if embedded {
+        println!("cargo:rustc-cfg=modlayer_embedded");
+    }
+    let dir = root.join("resources/mods");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut names: Vec<String> = Vec::new();
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let file = e.file_name().to_string_lossy().into_owned();
+            println!("cargo:rerun-if-changed={}", e.path().display());
+            let Some((stem, _)) = build_rules::mod_file(&file) else {
+                panic!("resources/mods/{file} is not a mod's <name>.dll or <name>.toml");
+            };
+            if !names.iter().any(|n| n == stem) {
+                names.push(stem.to_string());
+            }
+        }
+    }
+    names.sort();
+    let mut list = String::from("// Written by build.rs: the mods embedded with the loader, as (description, DLL).\n&[\n");
+    for n in &names {
+        let (toml, dll) = (dir.join(format!("{n}.toml")), dir.join(format!("{n}.dll")));
+        if !toml.is_file() || !dll.is_file() {
+            panic!("resources/mods/{n}: a mod needs both {n}.dll and {n}.toml (tools/build-modlayer.sh --embed-mod writes them)");
+        }
+        if embedded {
+            list += &format!("    (include_str!({:?}), include_bytes!({:?}) as &[u8]),\n", toml.display().to_string(), dll.display().to_string());
+        }
+    }
+    list += "]\n";
+    if !embedded && !names.is_empty() {
+        println!("cargo:warning=resources/mods holds {} mod(s) but there is no resources/injector.dll, so this build embeds no mod", names.len());
+    }
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    fs::write(out.join("modlayer_mods.rs"), list).unwrap();
+    fs::write(out.join("modlayer_fixture.rs"), mods_fixture()).unwrap();
+}
+
+/// A fixture build (the Mods tab): `CYBERSTORM_MODS_FIXTURE` names a folder
+/// of made-up mod descriptions (`tests/fixtures/mods-tab/`), listed for the Settings screen only,
+/// so the tab can be looked at with its groups, its scroll bar and its settings. They have no DLL
+/// and are never installed; such a build says "TEST BUILD" in the Settings title, and
+/// tools/release.sh refuses to run while the variable is set. Returns the text of
+/// `OUT_DIR/modlayer_fixture.rs` (an empty list in every other build) and sets `cfg(mods_fixture)`.
+fn mods_fixture() -> String {
+    println!("cargo:rustc-check-cfg=cfg(mods_fixture)");
+    println!("cargo:rerun-if-env-changed=CYBERSTORM_MODS_FIXTURE");
+    let Some(dir) = env::var_os("CYBERSTORM_MODS_FIXTURE").filter(|d| !d.is_empty()).map(PathBuf::from) else {
+        return "&[]\n".into();
+    };
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("CYBERSTORM_MODS_FIXTURE: {}: {e}", dir.display()))
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    files.sort();
+    let mut list = String::from("// Written by build.rs: a fixture build's made-up mod descriptions.\n&[\n");
+    for f in &files {
+        let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if build_rules::fixture_stem(&name).is_none() {
+            panic!("CYBERSTORM_MODS_FIXTURE: {name} is not a mod's <name>.toml");
+        }
+        println!("cargo:rerun-if-changed={}", f.display());
+        list += &format!("    include_str!({:?}),\n", f.display().to_string());
+    }
+    if files.is_empty() {
+        panic!("CYBERSTORM_MODS_FIXTURE: {} holds no description", dir.display());
+    }
+    println!("cargo:rustc-cfg=mods_fixture");
+    list + "]\n"
+}
+
+/// mj.Jernigan's rebuilt help file, release r7. Revival ships it unchanged, so
 /// its SHA-256 is pinned: a different file stops the build.
 const HELP_CHM_SHA256: &str = "7ceed68795ec4808e7395e37db383acd96371c0bd6570795ffa4e8da606128bf";
 
 /// Microsoft's WebView2 loader (x64), from the WebView2 SDK 1.0.3800.47 as the `webview2-com-sys`
-/// 0.39.1 crate carries it, byte for byte the file in the SDK's NuGet package (leg 20's addendum
-/// of 2026-12-09). A different file stops the build.
+/// 0.39.1 crate carries it, byte for byte the file in the SDK's NuGet package.
+/// A different file stops the build.
 const WEBVIEW2_LOADER_SHA256: &str = "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5";
 
-/// The offline help (design leg 20): the help file `resources/help/METALSTO.chm`, its licence
+/// The offline help: the help file `resources/help/METALSTO.chm`, its licence
 /// `RBXIT-HELP-LICENSE.txt` and Revival's note `RBXIT-HELP-README.txt` beside it, and the help
 /// opener `resources/MVIEWER2.EXE` and Microsoft's `resources/WebView2Loader.dll` (both put there
 /// by tools/build-mviewer2.sh), with the loader's licence `resources/help/WebView2-LICENSE.txt`
@@ -359,7 +384,6 @@ const WEBVIEW2_LOADER_SHA256: &str = "86545b66cdb0603bc26b626fb9ad610cb6e71f28d4
 /// file present but different from the pinned r7 file, or present without its licence or note,
 /// stops the build.
 fn help(root: &Path) {
-    use sha2::{Digest, Sha256};
     println!("cargo:rustc-check-cfg=cfg(help_embedded)");
     let dir = root.join("resources/help");
     let chm = dir.join("METALSTO.chm");
@@ -375,26 +399,57 @@ fn help(root: &Path) {
         return;
     }
     let bytes = fs::read(&chm).unwrap_or_else(|e| panic!("{} could not be read: {e}", chm.display()));
-    let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-    assert!(got == HELP_CHM_SHA256, "{} is not mj.Jernigan's r7 help file (SHA-256 {got}, expected {HELP_CHM_SHA256})", chm.display());
+    if let Err(got) = build_rules::check_pin(&bytes, HELP_CHM_SHA256) {
+        panic!("{} is not mj.Jernigan's r7 help file (SHA-256 {got}, expected {HELP_CHM_SHA256})", chm.display());
+    }
     for f in [&licence, &note] {
         let text = fs::read_to_string(f).unwrap_or_else(|e| panic!("{} must be beside the help file: {e}", f.display()));
         assert!(!text.trim().is_empty(), "{} is empty", f.display());
     }
     if opener.is_file() && loader.is_file() {
         let bytes = fs::read(&loader).unwrap_or_else(|e| panic!("{} could not be read: {e}", loader.display()));
-        let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-        assert!(got == WEBVIEW2_LOADER_SHA256, "{} is not the pinned WebView2 loader (SHA-256 {got}, expected {WEBVIEW2_LOADER_SHA256})", loader.display());
+        if let Err(got) = build_rules::check_pin(&bytes, WEBVIEW2_LOADER_SHA256) {
+            panic!("{} is not the pinned WebView2 loader (SHA-256 {got}, expected {WEBVIEW2_LOADER_SHA256})", loader.display());
+        }
         let text = fs::read_to_string(&loader_licence).unwrap_or_else(|e| panic!("{} must ship with the loader: {e}", loader_licence.display()));
         assert!(text.contains("Microsoft Corporation"), "{} is not the WebView2 SDK's licence", loader_licence.display());
         println!("cargo:rustc-cfg=help_embedded");
     }
 }
 
+/// Whether a program called `name` can be started from PATH (asked only on a Windows build
+/// machine, by [`cross_tool`]).
+fn runs(name: &str) -> bool {
+    Command::new(name).arg("--version").output().is_ok()
+}
+
+/// The cross tool to run, by [`build_rules::host_tool`]: `prefixed` everywhere, except on a
+/// Windows build machine (MSYS2's MinGW-w64) that has only the `plain` name.
+fn cross_tool(prefixed: &'static str, plain: &'static str) -> &'static str {
+    build_rules::host_tool(&env::var("HOST").unwrap_or_default(), prefixed, plain, runs)
+}
+
+/// A C build for this target. Unchanged everywhere, except on a Windows build machine where the
+/// archiver `.cargo/config.toml` names (`x86_64-w64-mingw32-ar`, which MSYS2 does not have) is
+/// not on PATH: there the plain `ar` is used. An archiver the builder set in the environment
+/// themselves is always kept.
+fn c_build() -> cc::Build {
+    let mut build = cc::Build::new();
+    let prefixed = "x86_64-w64-mingw32-ar";
+    let configured = env::var("AR_x86_64_pc_windows_gnu").unwrap_or_default();
+    if env::var("TARGET").unwrap_or_default() == "x86_64-pc-windows-gnu" && configured == prefixed {
+        let ar = cross_tool(prefixed, "ar");
+        if ar != prefixed {
+            build.archiver(ar);
+        }
+    }
+    build
+}
+
 /// Dialog templates, icon and manifest, compiled with windres into a COFF object linked into
 /// the executable. windres runs inside `resources/` so the .rc's relative includes resolve.
-/// With `music`, windres gets `-DREVIVAL_MUSIC=1`, which draws Welcome's Music row (design leg 9,
-/// section 7).
+/// With `music`, windres gets `-DREVIVAL_MUSIC=1`, which draws Welcome's Music
+/// row.
 fn resources(root: &Path, out: &Path, music: bool) {
     let dir = root.join("resources");
     for f in ["app.rc", "app.manifest", "dialogs.rc", "ids.h", "app.ico", "banner.bmp"] {
@@ -411,7 +466,7 @@ fn resources(root: &Path, out: &Path, music: bool) {
     );
     let manifest = std::fs::read_to_string(dir.join("app.manifest")).expect("resources/app.manifest");
     assert!(manifest.contains(&want), "resources/app.manifest's assemblyIdentity must read {want} (Cargo.toml's version)");
-    let windres = env::var("WINDRES").unwrap_or_else(|_| "x86_64-w64-mingw32-windres".into());
+    let windres = env::var("WINDRES").unwrap_or_else(|_| cross_tool("x86_64-w64-mingw32-windres", "windres").into());
     let res = out.join("app.res.o");
     let status = Command::new(&windres)
         .current_dir(&dir)
@@ -429,7 +484,7 @@ fn resources(root: &Path, out: &Path, music: bool) {
     assert!(status.success(), "windres failed on resources/app.rc");
     println!("cargo:rustc-link-arg-bin=CyberStormRevival={}", res.display());
 
-    // The help opener (design leg 20) carries a version block of its own and nothing else.
+    // The help opener carries a version block of its own and nothing else.
     println!("cargo:rerun-if-changed={}", dir.join("mviewer2.rc").display());
     let res2 = out.join("mviewer2.res.o");
     let status = Command::new(&windres)

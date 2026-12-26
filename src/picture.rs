@@ -1,8 +1,8 @@
 //! The game's packed picture sets, and the fitted Cybrid pictures for the battle's bottom bar
-//! (design leg 19, "Cybrid ring pictures fitted to the 80 x 80 cell").
+//! (each fitted to the bar's 80 x 80 cell).
 //!
-//! Formats (facts from `docs/investigation/leg19j-bottom-bar-picture.md` section 1 and
-//! `leg19k-picture-formats.md` sections 1.1 to 1.4, read from the 1.00 exe and the game's files):
+//! Formats. The facts below were read from the 1.00 exe and from the game's
+//! files:
 //!
 //! - **`PKX:` file**: `PKX:`, two constant dwords (copied from the original file), `u32` method
 //!   `0x0e`, `u32` packed size (the bytes after this 24-byte header), `u32` unpacked size, then
@@ -56,7 +56,7 @@ pub const ORIGINAL_COUNT: usize = 6;
 /// recoloured for the Shields panel (patch Y4 draws pictures `count - 6` onward there).
 pub const FITTED_COUNT: usize = 12;
 
-/// Each Cybrid chassis (9 to 17) and the size of its original `DMGMIN` picture (leg 19j, section 1).
+/// Each Cybrid chassis (9 to 17) and the size of its original `DMGMIN` picture.
 pub const CYBRID_SIZES: [(u8, u16, u16); 9] = [
     (9, 42, 61),
     (10, 75, 115),
@@ -430,8 +430,8 @@ pub fn set_write(pictures: &[Picture]) -> Result<Vec<u8>> {
 // The fit
 // ---------------------------------------------------------------------------------------------
 
-/// Fit a `w x h` picture (`pixels` row by row, 0 = transparent) into an 80 x 80 cell, by the
-/// design's rule: scale `s = min(1, 72 / w, 68 / h)`; new size `round(w * s) x round(h * s)` (at
+/// Fit a `w x h` picture (`pixels` row by row, 0 = transparent) into an 80 x 80 cell, by this
+/// rule: scale `s = min(1, 72 / w, 68 / h)`; new size `round(w * s) x round(h * s)` (at
 /// least 1); with `s = 1` the pixels are copied unchanged; otherwise each new pixel covers the
 /// source rectangle `[x / s, (x + 1) / s) x [y / s, (y + 1) / s)` and is opaque when at least
 /// 35 % of that rectangle's area is opaque source (partial pixels counted by covered area),
@@ -522,7 +522,7 @@ pub enum SetFit {
 }
 
 /// Read one Cybrid chassis's `DMGMIN` file (a `PKX:` file) and fit its picture: it must unpack to
-/// its header's size and hold six equal method-1 pictures of the size leg 19j lists for
+/// its header's size and hold six equal method-1 pictures of the size [`CYBRID_SIZES`] lists for
 /// `chassis`, or twelve 80 x 80 pictures (already fitted, left alone). Anything else, a set of
 /// six 80 x 80 pictures included, is refused naming the file.
 pub fn fit_set_cell(chassis: u8, file: &[u8]) -> Result<SetFit> {
@@ -582,7 +582,7 @@ pub fn dark_to_light(palette: &[u8], indices: &[u8]) -> Vec<u8> {
     v
 }
 
-/// The Shields-panel recolour (design leg 19, "Green Shields panel pictures"): the Cybrid
+/// The Shields-panel recolour: the Cybrid
 /// pictures' own indices `cybrid` and the indices `human` the human sets use in their Shields
 /// pictures, each ordered dark to light, are mapped evenly, the k-th of n Cybrid indices taking the
 /// human index at `round(k * (m - 1) / (n - 1))` (half up; one human index takes them all). Index 0

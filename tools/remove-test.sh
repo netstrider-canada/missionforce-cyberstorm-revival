@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# remove-test.sh - prove Remove undoes everything Revival did and nothing else (design leg 6,
-# D6.7), end to end under Wine, with no person at the keyboard.
+# remove-test.sh - prove Remove undoes everything Revival did and nothing else,
+# end to end under Wine, with no person at the keyboard.
 #
 # Usage: DISPLAY=:96 tools/remove-test.sh
 #        DISPLAY=:96 INSTALL_EXE=<an earlier CyberStormRevival.exe> tools/remove-test.sh
@@ -14,25 +14,35 @@
 # Steps:
 #   1. Snapshot every file on the prefix's C: (except C:\windows and the Temp folder) and HKCU.
 #   2. Start Revival; with the current build, first press Game manual (Alt+G), which before any
-#      install writes the bundled help copy into AppData\Local\CyberStormRevival\manual (design
-#      leg 22), so step 6 proves Remove takes it away; then install from D: into
+#      install writes the bundled help copy into AppData\Local\CyberStormRevival\manual,
+#      so step 6 proves Remove takes it away; then install from D: into
 #      C:\Games\CyberStorm (C:\Games does not exist yet, so Revival must create and record it), No
 #      on the update page (no download), and Finish with the desktop-shortcut box left ticked.
 #   3. Make a problem report (a zip on the Desktop), the one way a player reaches it: the game
 #      stops with an error code, so a stand-in CSTORM.exe that exits with 3 is played, Report a
 #      problem pressed on the screen that follows, and the real CSTORM.exe put back.
-#   4. Put a saved game (l5save.cbs) and a player's own file (my-notes.txt) in the game folder.
+#      With a build that carries the mod layer, the real game is then played once:
+#      its loader must write mods.log saying the game was recognised, and Esc ends the game.
+#   4. Put a saved game (l5save.cbs) and a player's own file (my-notes.txt) in the game folder;
+#      with the mod layer, also a settings.toml as the loader writes once a mod is installed.
 #   5. Remove, keeping saved games; Revival then quits.
 #   6. Snapshot again. Pass when the only differences are the kept save in
 #      Documents\CyberStorm saved games and the player's file, left in C:\Games\CyberStorm\game
 #      with the folders that hold it, and the registry is unchanged.
-# Screenshots of the Remove dialog and its closing message go to $SHOTS (remove-*.png).
+# Screenshots of the Remove dialog and its closing message go to $SHOTS (remove-*.png; default
+# $REVIVAL_RUN_DIR/remove-shots, see tools/game-dir.sh).
 # Exit: 0 pass; 1 a check failed; 2 bad set-up.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+export WINEDEBUG=${WINEDEBUG:--all}
 : "${DISPLAY:?set DISPLAY to a virtual screen with a window manager, e.g. DISPLAY=:96}"
-SHOTS=${SHOTS:-$HOME/games/cyberstorm/shots}
+revival_run_dir
+SHOTS=${SHOTS:-$REVIVAL_RUN_DIR/remove-shots}
 C="$WINEPREFIX/drive_c"; U="$C/users/$USER"
 # The first screen, by its title. The version in it is optional here because INSTALL_EXE may be
 # an earlier build, from before the title carried it (2026-11-24).
@@ -99,22 +109,38 @@ wait_for 180 test -f "$C/Games/CyberStorm/launcher.toml" && ok "installed" || ba
 pause 3; keys "Install CyberStorm" Return   # Finish, with the shortcut box ticked
 wait_for 20 test -f "$U/Desktop/MissionForce CyberStorm Revival.lnk" && ok "desktop shortcut made" || bad "no desktop shortcut"
 grep -q -i 'Games' "$U/AppData/Local/CyberStormRevival/created.toml" && ok "C:\\Games recorded as made by Revival" || bad "C:\\Games not recorded"
-# The offline help (design leg 20): the four files install step 11 writes and the disc's viewer
-# kept as MVIEWER2.EXE.orig, so step 6 proves Remove takes all five away. Checked only when this
-# build carries the help (the launcher holds the opener's version text).
-HELP_NAMES="METALSTO.chm MVIEWER2.EXE RBXIT-HELP-LICENSE.txt RBXIT-HELP-README.txt MVIEWER2.EXE.orig"
+# The offline help: four files install step 11 writes, the topic names it reads from the game
+# (help-topics.txt) and the disc's viewer kept as MVIEWER2.EXE.orig, so step 6 proves Remove takes
+# all six away. Checked only when this build carries the help (the launcher holds the opener's
+# version text).
+HELP_NAMES="METALSTO.chm MVIEWER2.EXE RBXIT-HELP-LICENSE.txt RBXIT-HELP-README.txt help-topics.txt MVIEWER2.EXE.orig"
 if python3 -I -c 'import sys; sys.exit("CyberStorm Revival help opener".encode("utf-16-le") not in open(sys.argv[1],"rb").read())' "${INSTALL_EXE:-${LAUNCHER:-$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe}}"; then
   HELP_BUILD=1; miss=""
   for f in $HELP_NAMES; do [ -s "$C/Games/CyberStorm/game/MANUAL/$f" ] || miss+=" $f"; done
-  [ -z "$miss" ] && ok "the five help files are in game\\MANUAL" || bad "help files missing from game\\MANUAL:$miss"
+  [ -z "$miss" ] && ok "the six help files are in game\\MANUAL" || bad "help files missing from game\\MANUAL:$miss"
 else
   HELP_BUILD=0; echo "   note this build carries no offline help; the MANUAL help files are not checked"
+fi
+
+# The mod layer: the loader beside the game and Revival's record of the program it
+# built, so step 6 proves Remove takes them away. Checked only when this build carries the loader
+# (the launcher then holds a line of the loader's own log text).
+LAYER_EXE="${INSTALL_EXE:-${LAUNCHER:-$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe}}"
+if [ "$(grep -c -a -F 'the mods are off, because' "$LAYER_EXE" || true)" != 0 ]; then
+  LAYER_BUILD=1; gm="$C/Games/CyberStorm/game"
+  [ -s "$gm/injector.dll" ] && [ -s "$gm/mods/revival.txt" ] && ok "the mod loader and Revival's record are in the game folder" || bad "no injector.dll or no mods\\revival.txt in the game folder"
+  grep -q -F "game_sha256 = $(sha256sum "$gm/CSTORM.exe" | cut -d' ' -f1)" "$gm/mods/revival.txt" && ok "the record holds the hash of the game program as installed" || bad "the record does not hold the installed program's hash"
+else
+  LAYER_BUILD=0; echo "   note this build carries no mod layer; its files are not checked"
 fi
 
 echo "== 3. problem report, after a game that stopped with an error"
 g="$C/Games/CyberStorm/game/CSTORM.exe"
 printf 'int main(void) { return 3; }\n' > "$work/exit3.c"
-x86_64-w64-mingw32-gcc -o "$work/exit3.exe" "$work/exit3.c"
+# A windowed program, as the game is (-mwindows): a console program started by Revival gets a
+# console of its own, and Wine then writes HKCU\Console the first time a prefix has one, which the
+# registry comparison in step 6 reports as a difference on a fresh prefix (seen 2026-12-18).
+x86_64-w64-mingw32-gcc -mwindows -o "$work/exit3.exe" "$work/exit3.c"
 cp "$g" "$work/CSTORM.exe.real"; cp "$work/exit3.exe" "$g"
 # Put the real CSTORM.exe back even if a step below fails, before $work is deleted.
 trap '[ -f "$work/CSTORM.exe.real" ] && cp "$work/CSTORM.exe.real" "$g"; rm -rf "$work"' EXIT
@@ -126,9 +152,39 @@ wait_for 30 compgen -G "$U/Desktop/report-*.zip" && ok "report zip on the Deskto
 xdotool key Escape; pause 1
 cp "$work/CSTORM.exe.real" "$g"; trap 'rm -rf "$work"' EXIT
 
+if [ "$LAYER_BUILD" = 1 ]; then
+  echo "== 3b. the real game once, with the mod loader"
+  keys "$WELCOME" alt+p
+  wait_for 60 test -s "$gm/mods.log" && ok "the loader wrote mods.log" || bad "no mods.log after Play"
+  # The game's window, found by the game's process in this prefix (as tools/lane-lib.sh does), not
+  # by its title: the game pads its title with spaces ("CyberStorm" and ten blanks under Wine 9.0,
+  # seen 2026-12-17), so an exact title search never finds it.
+  gpid=""; for _ in $(seq 30); do gpid=$(bash "$CRATE/tools/prefix-pids.sh" '^([a-z]:\\.*)?cstorm\.exe' | head -1 || true); [ -n "$gpid" ] && break; pause 1; done
+  t0=$SECONDS
+  if wait_for 180 bash -c "xdotool search --onlyvisible --pid '${gpid:-0}' >/dev/null 2>&1"; then
+    ok "the game's window came up (after $((SECONDS - t0)) s)"
+  else
+    bad "no game window"
+    for w in $(xdotool search --pid "${gpid:-0}" 2>/dev/null || true); do echo "        window $w: $(xdotool getwindowname "$w" 2>/dev/null)"; done
+  fi
+  pause 8; import -window root "$SHOTS/remove-modlayer-game.png"
+  ! xdotool search --name '^Mods$' >/dev/null 2>&1 && ok "no message from the loader" || bad "the loader showed a message"
+  grep -q -F "The game program is the one Revival built" "$gm/mods.log" && grep -q -F "No mods are installed." "$gm/mods.log" \
+    && ok "the log says the game was recognised and no mods are installed" || { bad "mods.log is not as expected:"; sed 's/^/        | /' "$gm/mods.log" || true; }
+  # Leave the game the way a player does: Esc ends the intro, Esc on the title screen exits.
+  for _ in 1 2 3 4 5 6; do
+    bash "$CRATE/tools/prefix-pids.sh" '^([a-z]:\\.*)?cstorm\.exe' >/dev/null || break
+    xdotool search --onlyvisible --pid "${gpid:-0}" | tail -1 | xargs -r -I{} xdotool windowactivate --sync {} 2>/dev/null || true
+    pause 0.5; xdotool key Escape; pause 5
+  done
+  bash "$CRATE/tools/prefix-pids.sh" '^([a-z]:\\.*)?cstorm\.exe' >/dev/null && bad "the game is still running" || ok "the game ended"
+  pause 3
+fi
+
 echo "== 4. a saved game and a player's own file"
 printf 'save' > "$C/Games/CyberStorm/game/l5save.cbs"
 printf 'my own notes' > "$C/Games/CyberStorm/game/my-notes.txt"
+[ "$LAYER_BUILD" = 0 ] || printf '# Settings for the mods.\r\n\r\n[direct_exit]\r\nenabled = true\r\n' > "$C/Games/CyberStorm/game/settings.toml"
 
 echo "== 5. Remove, keeping saved games"
 if [ -n "${INSTALL_EXE:-}" ]; then
@@ -166,6 +222,10 @@ fi
 if [ "$HELP_BUILD" = 1 ]; then
   left=""; for f in $HELP_NAMES; do [ -e "$C/Games/CyberStorm/game/MANUAL/$f" ] && left+=" $f"; done
   [ -z "$left" ] && ok "Remove took the five help files away" || bad "help files left after Remove:$left"
+fi
+if [ "$LAYER_BUILD" = 1 ]; then
+  left=""; for f in injector.dll settings.toml mods.log mods/revival.txt mods; do [ -e "$C/Games/CyberStorm/game/$f" ] && left+=" $f"; done
+  [ -z "$left" ] && ok "Remove took the mod layer away (the loader, its log, its settings, the record, the mods folder)" || bad "mod layer files left after Remove:$left"
 fi
 [ "$(cat "$C/Games/CyberStorm/game/my-notes.txt" 2>/dev/null)" = "my own notes" ] && ok "the player's file is untouched" || bad "the player's file changed"
 if diff -q "$work/before.keys" "$work/after.keys" >/dev/null; then ok "registry: as it was"

@@ -59,7 +59,7 @@ pub struct Table {
     #[serde(default)]
     pub site: Vec<SiteEntry>,
     /// The edition's addresses and sites for the Cybrid caves K and A and the shop's combined
-    /// design table (design leg 19; executable tables only). See [`crate::cave::Cybrid`].
+    /// design table (executable tables only). See [`crate::cave::Cybrid`].
     #[serde(default)]
     pub cybrid: Option<crate::cave::CybridEntry>,
 }
@@ -217,7 +217,7 @@ mod tests {
         }
     }
 
-    /// P8 (design leg 11, 4.2) in every executable table: same length as the original (58),
+    /// P8 in every executable table: same length as the original (58),
     /// still ends with the original's jump, and subtracts and divides by exactly that edition's
     /// draw origin and size; 1.10 and GOG carry the same bytes (written by hand, not ported).
     #[test]
@@ -265,7 +265,7 @@ mod tests {
             // P5 and P5OFF are alternatives at the same address; keep one for the overlap check.
             spans.retain(|s| s.2 != "P5OFF");
             spans.extend(m.ranges().into_iter().map(|(va, n)| (va, va + n, "P4".to_string())));
-            // Leg 19's Y6 and group S sites take part too (the shop's, as if it were on).
+            // The Cybrid Y6 and group S sites take part too (the shop's, as if it were on).
             spans.extend(m.cybrid.ranges(true).into_iter().map(|(va, n)| (va, va + n, "Y6/S".to_string())));
             spans.sort();
             for w in spans.windows(2) {
@@ -315,7 +315,7 @@ mod tests {
         for (name, text) in tables::DLL {
             let d = load(text).unwrap();
             assert_eq!(d.patch.iter().find(|p| p.id == "D1").unwrap().new, d100.patch[0].new, "{name}");
-            // D2 (leg 15): the hook procedure is byte-identical, 0x40 higher in 1.10 and GOG.
+            // D2: the hook procedure is byte-identical, 0x40 higher in 1.10 and GOG.
             let shift = if name.contains("1.00a") { 0 } else { 0x40 };
             for id in ["D2a", "D2b"] {
                 let (a, b) = (d100.patch.iter().find(|p| p.id == id).unwrap(), d.patch.iter().find(|p| p.id == id).unwrap());
@@ -328,7 +328,7 @@ mod tests {
     }
 
     /// The game's help command text `%sMANUAL\MVIEWER2 -i %s METALSTO.MVB` and its four zero
-    /// bytes, 40 bytes, at this address per executable table (leg 20a 1.1).
+    /// bytes, 40 bytes, at this address per executable table.
     const HELP_TEXT_AT: [(&str, u32); 3] = [("cstorm-1.00a-en.toml", 0x00485b5c), ("cstorm-1.10a-en.toml", 0x0048beac), ("cstorm-gog-1.1-en.toml", 0x0048beac)];
 
     /// The first patch (or the cave) in `t` that is named M1 or touches the 40 bytes at `va`.
@@ -345,7 +345,7 @@ mod tests {
         crate::cave::EngineMap::from_table(t).unwrap().ranges().into_iter().find(|(c, n)| !clear(*c, *n)).map(|_| "P4".into())
     }
 
-    /// M1 (design leg 17) is retired (design leg 20): in every executable table no patch is named
+    /// M1 (the old online-help patch) is retired: in every executable table no patch is named
     /// M1 and none touches the game's help command text, so the game keeps its original text and
     /// runs Revival's help opener.
     #[test]
@@ -357,10 +357,10 @@ mod tests {
         }
     }
 
-    /// Negative control: the 1.00 table with leg 17's M1 put back (its exact bytes) is caught.
+    /// Negative control: the 1.00 table with the old M1 put back (its exact bytes) is caught.
     #[test]
     fn a_patch_over_the_help_command_text_is_caught() {
-        let m1 = "\n[[patch]]\nid = \"M1\"\nva = 0x00485b5c\noriginal = \"25 73 4d 41 4e 55 41 4c 5c 4d 56 49 45 57 45 52 32 20 2d 69 20 25 73 20 4d 45 54 41 4c 53 54 4f 2e 4d 56 42 00 00 00 00\"\nnew = \"65 78 70 6c 6f 72 65 72 20 68 74 74 70 73 3a 2f 2f 77 77 77 2e 63 6f 72 67 6f 2e 6f 72 67 2f 63 73 2d 68 65 6c 70 2f 00\"\neffect = \"leg 17\"\n";
+        let m1 = "\n[[patch]]\nid = \"M1\"\nva = 0x00485b5c\noriginal = \"25 73 4d 41 4e 55 41 4c 5c 4d 56 49 45 57 45 52 32 20 2d 69 20 25 73 20 4d 45 54 41 4c 53 54 4f 2e 4d 56 42 00 00 00 00\"\nnew = \"65 78 70 6c 6f 72 65 72 20 68 74 74 70 73 3a 2f 2f 77 77 77 2e 63 6f 72 67 6f 2e 6f 72 67 2f 63 73 2d 68 65 6c 70 2f 00\"\neffect = \"the old help text\"\n";
         let mut t = load(&format!("{}{m1}", tables::CSTORM_1_00A_EN)).unwrap();
         assert_eq!(touches_help_text(&t, 0x00485b5c).as_deref(), Some("M1"));
         // Renamed, the range check still catches it.
@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(touches_help_text(&t, 0x00485b5c).as_deref(), Some("X9"));
     }
 
-    /// Group F (design leg 19): Y1 to Y5 (Y7 has its own test below) are in every executable table, always applied, the same
+    /// Group F: Y1 to Y5 (Y7 has its own test below) are in every executable table, always applied, the same
     /// length as their originals; 1.10 and GOG carry the same addresses and bytes; every call the
     /// new bytes make goes to the same routine the original called (the rel32 recomputed for the
     /// call's new place); and the four picture bounds (Y3a to Y3d) test the index against the
@@ -415,7 +415,7 @@ mod tests {
         }
     }
 
-    /// Y7a and Y7b (design leg 19, the upgrade-screen repaint, leg 19i E1) in every executable
+    /// Y7a and Y7b (the upgrade-screen repaint) in every executable
     /// table: always applied; Y7a only retargets the no-wireframe `je` from the routine's return to
     /// its timer (0x8f bytes earlier); Y7b first tests the stream length and returns when it is 0,
     /// on the same return the original `je` reached, then draws with the call reaching the same
@@ -455,7 +455,7 @@ mod tests {
         assert_eq!((&by_table[0].5, &by_table[0].6), (&by_table[1].5, &by_table[1].6), "same effect in every table");
     }
 
-    /// P6's two short jumps land where the design says: `jc` on the saturating MOV, `jns` past
+    /// P6's two short jumps land on these addresses: `jc` on the saturating MOV, `jns` past
     /// the original `MOV EAX,EBX` at 00478cd2, on the epilogue at 00478cd4.
     #[test]
     fn p6_jumps_land_on_the_documented_addresses() {
@@ -473,7 +473,7 @@ mod tests {
         assert_eq!(p.va + 22, 0x00478cd2, "the untouched MOV EAX,EBX follows");
     }
 
-    /// D2's two short jumps land where design leg 15 says (1.10 addresses: the 1.00 table is
+    /// D2's two short jumps land on these addresses (1.10 addresses: the 1.00 table is
     /// the same bytes 0x40 lower): D2a's `je` on the existing `xor eax,eax; jmp` at 10016f9a,
     /// D2b's `jmp` back on the lookup's `push ebp` at 10016f1f, after `mov ebp,eax`.
     #[test]

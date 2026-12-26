@@ -1,4 +1,4 @@
-// Probe.java - Ghidra headless post-script for the CyberStorm leg-2 engine investigation.
+// Probe.java - Ghidra headless post-script for the CyberStorm engine investigation (docs/investigation/leg2-engine.md).
 // Modes (first arg), output file is the second arg:
 //   dec <out> <depth> <hexaddr>...   decompile each function and its callees to <depth> levels
 //   xref <out> <hexaddr>...          every reference to each address: function, from, type, instruction

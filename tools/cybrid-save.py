@@ -24,13 +24,13 @@ Usage:
       whose first dword is ID, read from EXE (addresses in hex: the enemy table from the edition's
       [cybrid] map in patches/, the slot table 0048d6f0 on 1.00, 00493d94 on 1.10 and GOG)
 
-A test helper for tools/cybrid-test.sh (design leg 19). The layout is from leg 19, "The lane and
-the saved-game edit" (docs/investigation/leg19-cybrid-crashes.md): a Herc in a saved game is its
+A test helper for tools/cybrid-test.sh. The layout was read from the game's saves during
+design: a Herc in a saved game is its
 name, NUL-padded to 17 bytes, then 23 part records of 8 bytes each (slot, value, health, a pad
 byte, a 32-bit number); the record for slot 0 is the chassis and its value byte is the chassis
 number. The game keeps no checksum, so the edited file loads. The availability set is 0x80 bytes at
 file 0x7003 (item N is bit N & 7 of byte 0x7003 + N >> 3) and the credits a 32-bit number at file
-0x7103 (leg 19d a.1); the edit leaves the before-update copy at 0x7083 alone, as leg 19d's did.
+0x7103; the edit leaves the before-update copy at 0x7083 alone.
 
 The helper refuses (exit 1) rather than guesses: a name must occur exactly once as a Herc, that
 is followed at +17 by a slot 0 record whose chassis is 1 to 33 and then by a slot 1 record. It

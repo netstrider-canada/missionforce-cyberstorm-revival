@@ -1,5 +1,5 @@
 //! The built-in track and its credit, embedded at build time from `CYBERSTORM_LAUNCHER_MUSIC`
-//! and its sidecar (design leg 9, section 6; `build.rs` checked both). Never a file in the repo.
+//! and its sidecar (`build.rs` checked both). Never a file in the repo.
 
 use super::Credit;
 

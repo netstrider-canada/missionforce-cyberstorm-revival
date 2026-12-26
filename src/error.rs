@@ -48,3 +48,29 @@ impl From<std::io::Error> for Error {
         Error::Io { what: "file operation".into(), source: e }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every variant's message is the plain words a player reads: its own text after a short
+    /// lead-in, with no Rust debug form (no quotes, braces or variant names) leaking in.
+    #[test]
+    fn every_message_is_plain_words() {
+        let cases = [
+            (Error::io("reading C:\\game\\x.rbx", std::io::Error::new(std::io::ErrorKind::NotFound, "file missing")), "reading C:\\game\\x.rbx: file missing"),
+            (Error::from(std::io::Error::new(std::io::ErrorKind::Other, "disk full")), "file operation: disk full"),
+            (Error::Format("short header".into()), "Unexpected file contents: short header"),
+            (Error::Verify("hash differs".into()), "A check failed: hash differs"),
+            (Error::Unsupported("edition 9".into()), "Not supported yet: edition 9"),
+            (Error::Refused("Pick another folder.".into()), "Pick another folder."),
+        ];
+        for (e, want) in cases {
+            let shown = e.to_string();
+            assert_eq!(shown, want);
+            for debug in ["\"", "{", "}", "Io", "Format(", "Verify(", "Unsupported(", "Refused(", "Custom", "kind:"] {
+                assert!(!shown.contains(debug), "{shown:?} carries {debug:?}");
+            }
+        }
+    }
+}

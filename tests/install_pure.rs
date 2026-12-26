@@ -53,6 +53,11 @@ mod update {
 mod update_check {
     pub use missionforce_cyberstorm_revival::update_check::*;
 }
+// On every target: the mod-layer tests below use it by this name, and on Windows the library's
+// own `install` reaches the same module as `crate::modlayer` inside the library.
+mod modlayer {
+    pub use missionforce_cyberstorm_revival::modlayer::*;
+}
 mod patch {
     pub use missionforce_cyberstorm_revival::patch::*;
 }
@@ -133,9 +138,14 @@ fn source_must_hold_the_game() {
     assert!(check_source(&d).is_err());
     std::fs::create_dir_all(d.join("CSTORM")).unwrap();
     std::fs::write(d.join("CSTORM/CSTORM.exe"), b"MZ").unwrap();
-    assert!(check_source(&d).is_err(), "ver.txt is required too");
+    // The Extra CD has no ver.txt (issue 4): the shape is enough, the edition comes from the hashes.
+    assert_eq!(check_source(&d).unwrap(), SourceKind::Disc, "ver.txt is not required");
     std::fs::write(d.join("ver.txt"), b"x").unwrap();
     assert_eq!(check_source(&d).unwrap(), SourceKind::Disc);
+    // A CSTORM folder without the game's exe is still nothing.
+    let e = scratch("source-empty-cstorm");
+    std::fs::create_dir_all(e.join("CSTORM")).unwrap();
+    assert!(check_source(&e).is_err(), "an empty CSTORM folder is not the disc");
 
     // The game as GOG installed it: the two files at the root, beside GOG's marker or MUSIC.
     let g = scratch("source-gog");
@@ -205,7 +215,7 @@ fn the_install_folder_is_never_inside_the_source() {
 
 // ----- plan building and pure helpers -----------------------------------------------------------
 
-/// A reinstall over an existing install keeps every choice the player made (design leg 22: the
+/// A reinstall over an existing install keeps every choice the player made (the
 /// manual choice was once reset to its default). Every carried
 /// field is set away from its default, so a field the plan drops shows up as a difference.
 #[test]
@@ -262,7 +272,7 @@ fn exe_patch_selection() {
         table.patch.iter().filter(|p| exe_patch_selected(p, o)).map(|p| p.id.clone()).collect()
     };
     let mut o = GameOptions::from(&Settings::default());
-    // Group F (leg 19, Y1 to Y5 and Y7) is applied whatever the options say.
+    // Group F (Y1 to Y5 and Y7) is applied whatever the options say.
     let always = ["P6", "P7a", "P7b", "P7c", "P7e", "P7f", "P8", "Y1", "Y2a", "Y2b", "Y3a", "Y3b", "Y3c", "Y3d", "Y4", "Y5", "Y7a", "Y7b"];
     let with = |first: &[&str]| -> Vec<String> { first.iter().chain(always.iter()).map(|s| s.to_string()).collect() };
     assert_eq!(ids(&o), with(&["P1", "P3", "P5"]));
@@ -271,7 +281,7 @@ fn exe_patch_selection() {
     assert_eq!(ids(&o), with(&["P1"]));
 }
 
-/// G3 (design leg 20's addendum: Sierra's first byte of the game's help routine put back on GOG)
+/// G3 (Sierra's first byte of the game's help routine put back on GOG)
 /// is in the GOG table only, and is applied exactly when the build carries the offline help;
 /// the disc and 1.10 selections are the same in both builds, so their executables cannot change.
 #[test]
@@ -449,7 +459,7 @@ fn update_steps_and_progress_words() {
 
 #[test]
 fn expected_buffer_table() {
-    // The battle buffer is as wide as the client at the menus' factor (design leg 14, D2):
+    // The battle buffer is as wide as the client at the menus' factor:
     // 480 rows on a wide screen, a multiple of 4 across.
     assert_eq!(expected_buffer(1920, 1080, 0), (852, 480, 704, 394));
     assert_eq!(expected_buffer(1366, 768, 0).0, 856);
@@ -555,6 +565,68 @@ fn report_contents_without_an_install() {
     let files = report::contents(&s, &d, &report::SystemInfo::default(), "summary");
     let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
     assert!(names.contains(&"system.txt") && names.contains(&"missing.txt") && names.contains(&"game-hashes.sha256"));
+}
+
+/// The text of one file in a report's contents.
+fn report_file(files: &[(String, Vec<u8>)], name: &str) -> Option<String> {
+    files.iter().find(|(n, _)| n == name).map(|(_, b)| String::from_utf8_lossy(b).into_owned())
+}
+
+/// The mod layer: with a loader in the game folder the report carries
+/// the loader's log, the mods' settings and Revival's record, redacted like every text file, and
+/// the hash list names the loader and each mod DLL; a missing one is listed as missing. Without a
+/// mod layer none of it appears. (Redaction reads `USERNAME`; run with it set to see that part.)
+#[test]
+fn report_contents_with_the_mod_layer() {
+    let d = scratch("report-modlayer");
+    let game = d.join("install").join("game");
+    std::fs::create_dir_all(game.join("mods")).unwrap();
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    std::fs::write(game.join("injector.dll"), b"MZ loader").unwrap();
+    std::fs::write(game.join("mods.log"), format!("The game program is the one Revival built.\r\nC:\\Users\\{user}\\x\r\n")).unwrap();
+    let h = editions::sha256_hex(b"MZ mod");
+    std::fs::write(game.join("mods/revival.txt"), format!("loader = 2\r\nedition = gog-1.1-en\r\ngame_sha256 = {h}\r\nmod = direct_exit {h}\r\nmod = gone {h}\r\n")).unwrap();
+    std::fs::write(game.join("mods/direct_exit.dll"), b"MZ mod").unwrap();
+    std::fs::write(game.join("mods/my_own.dll"), b"MZ player").unwrap();
+    let s = Settings { install_dir: d.join("install"), ..Settings::default() };
+    let files = report::contents(&s, &d, &report::SystemInfo::default(), "summary");
+    let log = report_file(&files, "game/mods.log").expect("mods.log is in the report");
+    assert!(log.contains("the one Revival built"), "{log}");
+    if !user.is_empty() {
+        assert!(log.contains("\\Users\\<user>\\") && !log.contains(&format!("\\{user}\\")), "the user name is redacted: {log}");
+    }
+    assert!(report_file(&files, "game/mods/revival.txt").unwrap().contains("edition = gog-1.1-en"));
+    // No settings.toml yet (the loader makes it at the first start with a mod): listed as missing.
+    assert!(report_file(&files, "game/settings.toml").is_none());
+    let missing = report_file(&files, "missing.txt").unwrap();
+    assert!(missing.contains("game/settings.toml"), "{missing}");
+    let hashes = report_file(&files, "game-hashes.sha256").unwrap();
+    assert!(hashes.contains(&format!("{}  game\\injector.dll  (9 bytes)", editions::sha256_hex(b"MZ loader"))), "{hashes}");
+    assert!(hashes.contains(&format!("{h}  game\\mods\\direct_exit.dll  (6 bytes)")), "{hashes}");
+    assert!(hashes.contains("game\\mods\\my_own.dll  (9 bytes)"), "a DLL of the player's own is hashed too: {hashes}");
+    assert!(hashes.contains("(missing)  game\\mods\\gone.dll"), "a recorded mod that is not there: {hashes}");
+    // With settings.toml present it is carried too, and no longer listed as missing.
+    std::fs::write(game.join("settings.toml"), "[direct_exit]\r\nenabled = true\r\n").unwrap();
+    let files = report::contents(&s, &d, &report::SystemInfo::default(), "summary");
+    assert!(report_file(&files, "game/settings.toml").unwrap().contains("[direct_exit]"));
+    assert!(!report_file(&files, "missing.txt").unwrap_or_default().contains("settings.toml"));
+    // The loader gone but the record left: still a mod layer, and the loader is listed as missing.
+    std::fs::remove_file(game.join("injector.dll")).unwrap();
+    let files = report::contents(&s, &d, &report::SystemInfo::default(), "summary");
+    assert!(report_file(&files, "game-hashes.sha256").unwrap().contains("(missing)  game\\injector.dll"));
+
+    // Without a mod layer (a build that has none): nothing of it, and nothing listed as missing.
+    for f in ["mods.log", "settings.toml", "mods/revival.txt", "mods/direct_exit.dll", "mods/my_own.dll"] {
+        std::fs::remove_file(game.join(f)).unwrap();
+    }
+    std::fs::remove_dir(game.join("mods")).unwrap();
+    let files = report::contents(&s, &d, &report::SystemInfo::default(), "summary");
+    assert!(files.iter().all(|(n, _)| !n.starts_with("game/")), "{:?}", files.iter().map(|f| &f.0).collect::<Vec<_>>());
+    let hashes = report_file(&files, "game-hashes.sha256").unwrap();
+    assert!(!hashes.contains("injector.dll") && !hashes.contains("mods\\"), "{hashes}");
+    let missing = report_file(&files, "missing.txt").unwrap_or_default();
+    assert!(!missing.contains("mods") && !missing.contains("settings.toml"), "{missing}");
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 // ----- the real disc (opt-in) -------------------------------------------------------------------
@@ -751,14 +823,18 @@ fn real_source_switch_leaves_nothing_of_the_old_source() {
     plan.source = Source::Folder(PathBuf::from(&gog));
     let out = run(&plan, &mut |_| {}).unwrap();
     assert_eq!(out.edition.id, "gog-1.1-en");
-    // Since design leg 20 a build carrying the offline help writes its own MANUAL folder for every
+    // A build carrying the offline help writes its own MANUAL folder for every
     // source, so what must be gone is everything of the disc's in it (its viewer, its kept copy
-    // and its help DLLs), leaving exactly Revival's help files and the pages folder.
+    // and its help DLLs), leaving exactly Revival's help files, the topic names and the pages folder.
     if has_offline_help() {
         let mut left: Vec<String> =
             std::fs::read_dir(game.join("MANUAL")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         left.sort();
-        let mut want: Vec<String> = HELP_FILES.iter().map(|s| s.to_string()).chain([missionforce_cyberstorm_revival::helpmap::PAGES_DIR.to_string()]).collect();
+        let mut want: Vec<String> = HELP_FILES
+            .iter()
+            .map(|s| s.to_string())
+            .chain([missionforce_cyberstorm_revival::helpmap::PAGES_DIR.to_string(), missionforce_cyberstorm_revival::helpmap::TOPICS_NAME.to_string()])
+            .collect();
         want.sort();
         assert_eq!(left, want, "only Revival's help is left in MANUAL; the disc's files went with the disc copy");
         assert!(!is_16_bit_program(&std::fs::read(game.join("MANUAL").join(missionforce_cyberstorm_revival::helpmap::OPENER_NAME)).unwrap()), "the opener, not the disc's viewer");
@@ -830,10 +906,10 @@ fn folder_hashes(dir: &Path) -> Vec<(String, String)> {
 
 /// The patched executable for each look (sharp, smoothed) with the default options (P1, P3, P5,
 /// P6, P7, P8 and the cave with the CSFIT.DLL import), built exactly as step 8 builds it, must
-/// hash to the reference recorded on 2026-12-08 (leg 20 retired leg 17's M1, so the game keeps its
-/// own help command text; before it, 2026-12-04, leg 19 group F: Y1 to Y5 and Y7, the fixes for a
-/// player's Cybrid, and Y6 with cave K, the defeat record, and group L with cave L, the parts lock; with the Cybrid shop on, also S1 to S3, and with refit cave L's refit form; before it, 2026-11-27, leg 17's M1, and leg 14's fit zoom of 2026-11-25; the
-/// 0.1.0 references were for scales 1, 2 and 3). A change here means the table or the cave changed:
+/// hash to the pinned reference. It covers the fit zoom; group F (Y1 to Y5 and Y7, the fixes for a
+/// player's Cybrid); Y6 with cave K, the defeat record; and group L with cave L, the parts lock;
+/// with the Cybrid shop on, also S1 to S3 (the combined design table, its references and the shop
+/// calls), and with refit cave L's refit form. The game keeps its own help command text. A change here means the table or the cave changed:
 /// update on purpose. The 1.00 DLL with D1 and D2 is pinned the same way.
 #[test]
 #[ignore = "needs CYBERSTORM_PRISTINE pointing at a copy of the disc"]
@@ -845,7 +921,7 @@ fn reference_exe_hashes() {
     let table = patch::load(patch::tables::CSTORM_1_00A_EN).unwrap();
     let o = GameOptions::from(&Settings::default());
     let select = |p: &patch::Patch| exe_patch_selected(p, &o);
-    // (smooth, cybrids_for_sale, cybrid_refit, sha256): leg 19's Cybrid choices off/off (the
+    // (smooth, cybrids_for_sale, cybrid_refit, sha256): the Cybrid choices off/off (the
     // default), shop on with the parts locked, and shop on with refit; refit without the shop is
     // built as off/off (checked below).
     let reference = [
@@ -876,7 +952,7 @@ fn reference_exe_hashes() {
         cave::apply(&mut b, false, false, true, &map).unwrap();
         assert_eq!(editions::sha256_hex(&b), reference[0].3, "refit without the shop");
     }
-    // The DLL with D1 and D2, built exactly as step 6 builds it (recorded 2026-11-27, leg 15).
+    // The DLL with D1 and D2, built exactly as step 6 builds it (recorded 2026-11-27).
     const DLL_REFERENCE_100: &str = "5fbb78fd5a1218ead84e70d59be530151e2a617bc92c421d6616e2acffd40a25";
     let mut d = std::fs::read(PathBuf::from(std::env::var_os("CYBERSTORM_PRISTINE").unwrap()).join("CSTORM").join("CWARSDLL.DLL")).unwrap();
     let dtable = patch::load(patch::tables::CWARSDLL_1_00A_EN).unwrap();
@@ -904,7 +980,7 @@ fn install_record_round_trips() {
     assert_eq!(parse_record("not toml at all ["), None);
 }
 
-// ----- Remove (leg 6) ----------------------------------------------------------------------------
+// ----- Remove ----------------------------------------------------------------------------
 
 /// Write `text` to `root/rel` (`/`-separated), creating folders.
 fn put(root: &Path, rel: &str, text: &str) -> PathBuf {
@@ -1008,7 +1084,7 @@ fn remove_plans_only_what_revival_made() {
 
 #[test]
 fn remove_takes_the_bundled_help_copy() {
-    // Design leg 22 and leg 20's addendum: the Game manual button's copy in the data folder, its
+    // The Game manual button's copy in the data folder, its
     // pages (those its manifest lists), WebView2's data folder and, in the game folder, the
     // loader, its licence and the pages go; a player's file in either pages folder stays.
     let (root, dest, data, c) = remove_fixture("remove-manual");
@@ -1109,6 +1185,251 @@ fn remove_takes_sierras_update_and_its_download() {
     let e = remove::plan(&w, &c).unwrap_err().to_string();
     assert!(e.contains("no list of Revival's files"), "{e}");
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The mod layer: Uninstall takes the loader, its log and settings, Revival's
+/// record and the mods that record names, and keeps a file of the player's own in `mods`.
+#[test]
+fn remove_takes_the_mod_layer() {
+    let (root, dest, data, c) = remove_fixture("remove-modlayer");
+    let h = editions::sha256_hex(b"x");
+    put(&dest, "game/mods/revival.txt", &format!("loader = 2\r\nedition = gog-1.1-en\r\ngame_sha256 = {h}\r\nmod = direct_exit {h}\r\nmod = ..\\CSTORM {h}\r\n"));
+    for f in ["game/injector.dll", "game/settings.toml", "game/mods.log", "game/mods/direct_exit.dll"] {
+        put(&dest, f, "ours");
+    }
+    put(&dest, "game/mods/my-own-mod.dll", "player");
+    put(&dest, "game/QSTART/settings.toml", "player");
+    let protected = vec![root.join("Desktop"), root.join("Documents")];
+    let w = remove::Where { install_dir: Some(&dest), data_dir: &data, protected: &protected };
+    let p = remove::plan(&w, &c).unwrap();
+    let del = names(&root, &p.delete);
+    for must in ["game/injector.dll", "game/settings.toml", "game/mods.log", "game/mods/revival.txt", "game/mods/direct_exit.dll"] {
+        assert!(del.contains(&format!("Games/CyberStorm/{must}")), "{must} should be deleted; plan: {del:?}");
+    }
+    assert_eq!(del.len(), 22 + 5, "{del:?}");
+    let kept = names(&root, &p.kept);
+    for keep in ["game/mods/my-own-mod.dll", "game/QSTART/settings.toml"] {
+        assert!(kept.contains(&format!("Games/CyberStorm/{keep}")), "{keep} is the player's; kept: {kept:?}");
+    }
+    let out = remove::execute(&p, None);
+    assert!(out.failed.is_empty(), "{:?}", out.failed);
+    assert!(!dest.join("game/injector.dll").exists() && !dest.join("game/mods/revival.txt").exists());
+    assert!(dest.join("game/mods/my-own-mod.dll").is_file(), "the player's file and its folder stay");
+    std::fs::remove_dir_all(&root).unwrap();
+
+    // A mod Revival itself installed (write_mod_layer, as step 8 does) is taken away by
+    // Uninstall as well, and the player's own file in mods stays.
+    let (root, dest, data, c) = remove_fixture("remove-modlayer-installed");
+    let game = dest.join("game");
+    put(&dest, "game/mods/my-own-mod.dll", "player");
+    let protected = vec![root.join("Desktop"), root.join("Documents")];
+    write_mod_layer(&game, "gog-1.1-en", &h, Some((b"MZ loader", "test")), &[test_mod("direct_exit", b"MZ direct")]).unwrap();
+    assert!(game.join("mods/direct_exit.dll").is_file());
+    let w = remove::Where { install_dir: Some(&dest), data_dir: &data, protected: &protected };
+    let p = remove::plan(&w, &c).unwrap();
+    let del = names(&root, &p.delete);
+    assert!(del.contains(&"Games/CyberStorm/game/mods/direct_exit.dll".to_string()), "{del:?}");
+    let out = remove::execute(&p, None);
+    assert!(out.failed.is_empty(), "{:?}", out.failed);
+    assert!(!game.join("mods/direct_exit.dll").exists() && !game.join("injector.dll").exists() && !game.join("mods/revival.txt").exists());
+    assert!(game.join("mods/my-own-mod.dll").is_file());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Uninstall takes the mod layer away on each of the three editions the record names:
+/// the layer Revival wrote for that edition, with a mod, and nothing of the
+/// player's in mods\. The real game's Uninstall under Wine is tools/remove-test.sh (the disc).
+#[test]
+fn remove_takes_the_mod_layer_on_each_edition() {
+    for edition in modlayer::EDITIONS {
+        let (root, dest, data, c) = remove_fixture(&format!("remove-modlayer-{edition}"));
+        let game = dest.join("game");
+        put(&dest, "launcher.toml", &format!("edition = \"{edition}\"\n"));
+        put(&dest, "game/mods/my-own-mod.dll", "player");
+        let h = editions::sha256_hex(b"program");
+        write_mod_layer(&game, edition, &h, Some((b"MZ loader", "test")), &[test_mod("direct_exit", b"MZ direct")]).unwrap();
+        put(&dest, "game/settings.toml", "[direct_exit]\r\nenabled = true\r\n");
+        put(&dest, "game/mods.log", "Mod loader 2: ...\r\n");
+        assert!(std::fs::read_to_string(game.join("mods/revival.txt")).unwrap().contains(&format!("edition = {edition}")));
+        let protected = vec![root.join("Desktop"), root.join("Documents")];
+        let w = remove::Where { install_dir: Some(&dest), data_dir: &data, protected: &protected };
+        let out = remove::execute(&remove::plan(&w, &c).unwrap(), None);
+        assert!(out.failed.is_empty(), "{edition}: {:?}", out.failed);
+        for gone in ["injector.dll", "settings.toml", "mods.log", "mods/revival.txt", "mods/direct_exit.dll"] {
+            assert!(!game.join(gone).exists(), "{edition}: {gone} is left after Uninstall");
+        }
+        assert!(game.join("mods/my-own-mod.dll").is_file(), "{edition}: the player's file stays");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+/// A mod as Revival embeds it: its description and its DLL's bytes.
+fn test_mod(name: &str, dll: &[u8]) -> (modlayer::Description, Vec<u8>) {
+    let d = modlayer::Description::parse(&format!("name = \"{name}\"\nabout = \"A test mod.\"\n")).unwrap();
+    (d, dll.to_vec())
+}
+
+/// What step 8 writes for the mod layer. With the loader and two mods: the loader, both
+/// DLLs and a record naming both with their hashes, in order. A rebuild that no longer installs a
+/// mod deletes its DLL and keeps the player's own; a rebuild without the loader takes the loader,
+/// the record and every mod Revival installed away. A build without the mod layer embeds no mod.
+#[test]
+fn the_record_lists_the_mods_revival_installs() {
+    let d = scratch("modlayer-mods");
+    let game = d.join("game");
+    std::fs::create_dir_all(game.join("mods")).unwrap();
+    std::fs::write(game.join("mods/my_own.dll"), b"MZ player").unwrap();
+    std::fs::write(game.join("settings.toml"), "[direct_exit]\r\nenabled = false\r\n").unwrap();
+    let exe = editions::sha256_hex(b"program");
+    let mods = [test_mod("direct_exit", b"MZ direct"), test_mod("probe_hook", b"MZ probe")];
+    let (notes, hashes) = write_mod_layer(&game, "1.10a-en", &exe, Some((b"MZ loader", "test")), &mods).unwrap();
+    let record = std::fs::read_to_string(game.join("mods/revival.txt")).unwrap();
+    let lines: Vec<&str> = record.lines().filter(|l| !l.starts_with('#')).collect();
+    assert_eq!(
+        lines,
+        [
+            "loader = 2".to_string(),
+            "edition = 1.10a-en".to_string(),
+            format!("game_sha256 = {exe}"),
+            format!("mod = direct_exit {}", editions::sha256_hex(b"MZ direct")),
+            format!("mod = probe_hook {}", editions::sha256_hex(b"MZ probe")),
+        ]
+    );
+    assert_eq!(std::fs::read(game.join("mods/direct_exit.dll")).unwrap(), b"MZ direct");
+    assert_eq!(std::fs::read(game.join("mods/probe_hook.dll")).unwrap(), b"MZ probe");
+    assert_eq!(std::fs::read(game.join("injector.dll")).unwrap(), b"MZ loader");
+    assert!(notes.iter().any(|n| n.ends_with("mods installed: direct_exit, probe_hook")), "{notes:?}");
+    assert_eq!(hashes.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["injector.dll", "mods\\direct_exit.dll", "mods\\probe_hook.dll"]);
+
+    // The next build installs only direct_exit: probe_hook's DLL goes, the player's stays.
+    let (notes, _) = write_mod_layer(&game, "1.10a-en", &exe, Some((b"MZ loader", "test")), &mods[..1]).unwrap();
+    assert!(!game.join("mods/probe_hook.dll").exists(), "a mod the record no longer names is deleted");
+    assert!(notes.iter().any(|n| n.contains("took away the mod probe_hook")), "{notes:?}");
+    assert!(game.join("mods/direct_exit.dll").is_file() && game.join("mods/my_own.dll").is_file());
+    assert_eq!(modlayer::record_mods(&std::fs::read_to_string(game.join("mods/revival.txt")).unwrap()), ["direct_exit"]);
+
+    // No mods: the record names none and direct_exit's DLL goes too.
+    write_mod_layer(&game, "1.10a-en", &exe, Some((b"MZ loader", "test")), &[]).unwrap();
+    assert!(!game.join("mods/direct_exit.dll").exists());
+    assert!(modlayer::record_mods(&std::fs::read_to_string(game.join("mods/revival.txt")).unwrap()).is_empty());
+
+    // A build without the mod layer after one with a mod: loader, record and mod go; the
+    // player's DLL, its folder and the player's settings stay.
+    write_mod_layer(&game, "1.10a-en", &exe, Some((b"MZ loader", "test")), &mods[..1]).unwrap();
+    write_mod_layer(&game, "1.10a-en", &exe, None, &[]).unwrap();
+    for gone in ["injector.dll", "mods/revival.txt", "mods/direct_exit.dll"] {
+        assert!(!game.join(gone).exists(), "{gone} is taken away");
+    }
+    assert!(game.join("mods/my_own.dll").is_file() && game.join("settings.toml").is_file());
+
+    // Refused before anything is written: a mod twice.
+    std::fs::remove_file(game.join("mods/my_own.dll")).unwrap();
+    std::fs::remove_dir(game.join("mods")).unwrap();
+    let twice = [test_mod("direct_exit", b"MZ a"), test_mod("direct_exit", b"MZ b")];
+    assert!(write_mod_layer(&game, "1.10a-en", &exe, Some((b"MZ loader", "test")), &twice).is_err());
+    assert!(!game.join("injector.dll").exists() && !game.join("mods").exists());
+
+    // This test build has no loader embedded (a build without resources/injector.dll), so it embeds no
+    // mod: a mod can reach a launcher only together with the loader.
+    match modlayer_bytes().unwrap() {
+        None => assert!(modlayer_mods().unwrap().is_empty()),
+        // A build with the loader embedded (tools/build-modlayer.sh --embed): the loader
+        // is a Windows DLL, and each embedded mod's description is read and checked, with its DLL
+        // (run by tools/modlayer-coverage.sh in such a copy).
+        Some((loader, from)) => {
+            assert!(loader.starts_with(b"MZ"), "{from}");
+            for (desc, dll) in modlayer_mods().unwrap() {
+                assert!(modlayer::is_mod_name(&desc.name) && dll.starts_with(b"MZ"), "{}", desc.name);
+            }
+        }
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// The mod layer on a real install folder, in two kinds of run on the same scratch
+/// copy of a Revival install folder (`MODLAYER_INSTALL`, rebuilt in place; once per edition):
+///
+/// - without `CYBERSTORM_MODLAYER`: the rebuild gives the program as Revival builds it today, with
+///   no loader, no record and no `mods` folder; the program is written to the file `MODLAYER_PLAIN`
+///   names, or compared with it when it exists (so a run after a run with the loader proves the
+///   loader was taken away again and the program is byte for byte the plain one);
+/// - with `CYBERSTORM_MODLAYER` naming the built loader, or in a copy of the crate built
+///   with the loader embedded (`tools/build-modlayer.sh --embed`): the program imports the loader
+///   last, after every import the plain program has, with a 1 MB stack and nothing else changed;
+///   the loader is beside it, and the record holds that program's hash and edition and the mods
+///   this build embeds (`--embed-mod`), each in `mods\` with its DLL's hash (none
+///   without `--embed-mod`).
+///
+/// `MODLAYER_NO_INTRO` builds the game with the intro movie off, for the Wine checks. When
+/// `MODLAYER_INSTALL` holds no install yet, one is made first from the disc copy
+/// `CYBERSTORM_PRISTINE` names.
+#[test]
+#[ignore = "needs MODLAYER_INSTALL (a scratch copy of a Revival install folder) and MODLAYER_PLAIN (a file to keep the plain program in)"]
+fn real_modlayer_rebuild() {
+    let (Some(dir), Some(plain_path)) = (std::env::var_os("MODLAYER_INSTALL"), std::env::var_os("MODLAYER_PLAIN")) else {
+        panic!("set MODLAYER_INSTALL and MODLAYER_PLAIN");
+    };
+    let (dest, plain_path) = (PathBuf::from(dir), PathBuf::from(plain_path));
+    // No install there yet: make one from the disc copy CYBERSTORM_PRISTINE names, music off.
+    if !dest.join("launcher.toml").is_file() {
+        let src = std::env::var_os("CYBERSTORM_PRISTINE").expect("MODLAYER_INSTALL holds no install; set CYBERSTORM_PRISTINE to make one");
+        let mut plan = Plan::new(Source::Folder(PathBuf::from(src)), dest.clone());
+        plan.music = Music::Off;
+        let out = run(&plan, &mut |_| {}).unwrap();
+        std::fs::write(dest.join("launcher.toml"), out.settings.to_toml().unwrap()).unwrap();
+    }
+    let mut s = Settings::from_toml(&std::fs::read_to_string(dest.join("launcher.toml")).unwrap()).unwrap();
+    s.install_dir = dest.clone();
+    // A host build of the tests carries no music DLL, so the game is built with music off.
+    s.music = Music::Off;
+    if std::env::var_os("MODLAYER_NO_INTRO").is_some() {
+        s.play_intro = false;
+    }
+    let game = dest.join("game");
+    let steps = rebuild_game(&s, &mut |_| {}).unwrap();
+    // Exactly the name step 8 writes (on a host that tells upper case from lower, a GOG folder
+    // also holds the untouched CSTORM.EXE the game-folder step copied; Windows has one file).
+    let exe = std::fs::read(game.join("CSTORM.exe")).unwrap();
+    // The loader as this test build has it: embedded (a copy built with --embed) or from the
+    // file CYBERSTORM_MODLAYER names.
+    let Some((loader, _)) = modlayer_bytes().unwrap() else {
+        assert!(!modlayer::has_loader(&exe).unwrap());
+        assert!(!game.join("injector.dll").exists() && !game.join("mods").exists(), "no loader, no record, no mods folder");
+        assert_eq!(pe::Pe::stack_reserve(&exe).unwrap(), 0xc000);
+        if plain_path.is_file() {
+            assert_eq!(std::fs::read(&plain_path).unwrap(), exe, "the program is exactly the plain one again");
+            println!("{}: plain again, CSTORM.exe {}", s.edition, editions::sha256_hex(&exe));
+        } else {
+            std::fs::write(&plain_path, &exe).unwrap();
+            println!("{}: plain, CSTORM.exe {}", s.edition, editions::sha256_hex(&exe));
+        }
+        return;
+    };
+    let plain = std::fs::read(&plain_path).expect("run once without the loader first");
+    let imports = pe::Pe::imports(&exe).unwrap();
+    assert_eq!(&imports[..imports.len() - 1], &pe::Pe::imports(&plain).unwrap()[..], "every import the program had is still there, in order");
+    assert_eq!(imports.last().unwrap(), &("injector.dll".to_string(), vec!["InjectorVersion".to_string()]));
+    assert_eq!(pe::Pe::stack_reserve(&exe).unwrap(), 0x10_0000);
+    let p = pe::Pe::parse(&exe).unwrap();
+    let sections: Vec<&str> = p.sections.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(&sections[sections.len() - 3..], [".lnch", ".lnci", ".lncm"]);
+    // Everything between the headers and the new section is the plain program.
+    let lncm = p.sections.last().unwrap();
+    assert_eq!(lncm.raw as usize, plain.len(), "the new section is all that was added to the file");
+    assert_eq!(&exe[0x400..plain.len()], &plain[0x400..], "the loader's import changes nothing else in the file");
+    assert_eq!(std::fs::read(game.join("injector.dll")).unwrap(), loader);
+    let record = std::fs::read_to_string(game.join("mods").join("revival.txt")).unwrap();
+    assert!(record.contains(&format!("game_sha256 = {}", editions::sha256_hex(&exe))), "{record}");
+    assert!(record.contains(&format!("edition = {}", s.edition)), "{record}");
+    // Each mod this build embeds is in mods\ and in the record with its DLL's hash.
+    let mods = modlayer_mods().unwrap();
+    assert_eq!(modlayer::record_mods(&record), mods.iter().map(|(d, _)| d.name.clone()).collect::<Vec<_>>());
+    for (d, dll) in &mods {
+        assert_eq!(&std::fs::read(game.join("mods").join(format!("{}.dll", d.name))).unwrap(), dll);
+        assert!(record.contains(&format!("mod = {} {}", d.name, editions::sha256_hex(dll))), "{record}");
+    }
+    let note = steps.iter().flat_map(|st| st.notes.iter()).find(|n| n.starts_with("mod layer:")).expect("a note about the mod layer");
+    println!("{}: {note}; CSTORM.exe {}", s.edition, editions::sha256_hex(&exe));
 }
 
 #[test]
@@ -1270,7 +1591,7 @@ fn destination_must_be_empty_or_already_revivals() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-/// A folder Revival may not read is refused in plain words (approved 2026-11-19), never with the
+/// A folder Revival may not read is refused in plain words, never with the
 /// system's error text. Unix only: a folder with its permissions taken away stands in for one
 /// Windows will not let Revival use (root reads it anyway, so the test then checks nothing).
 #[cfg(unix)]
@@ -1294,7 +1615,7 @@ fn a_folder_windows_will_not_let_revival_use_is_refused_in_plain_words() {
     );
 }
 
-/// Build the 1.10 and GOG executables and libraries for every scale exactly as steps 5 and 7
+/// Build the 1.10 and GOG executables and libraries for each look exactly as steps 6 and 8
 /// do, from the real files: 1.10 from the disc plus Sierra's update (applied by Revival, not by
 /// Sierra's program), GOG from the maintainer's copy. Each must identify as its edition and patch
 /// cleanly; the hashes are printed so they can be pinned as references. Needs
@@ -1312,7 +1633,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
     };
     let produced = update::apply(&archive, &mut |n| Ok(read_ci(&disc, n)), &mut |_| {}).unwrap();
     let get = |n: &str| produced.iter().find(|p| p.path == n).unwrap().bytes.clone();
-    // CYBERSTORM_DUMP (optional): a scratch folder that receives every build, for the Wine lane.
+    // CYBERSTORM_DUMP (optional): a scratch folder that receives every build, for running them under Wine.
     let dump = std::env::var_os("CYBERSTORM_DUMP").map(PathBuf::from);
     if let Some(d) = &dump {
         for p in &produced {
@@ -1321,11 +1642,11 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
             std::fs::write(f, &p.bytes).unwrap();
         }
     }
-    // Reference builds recorded on 2026-12-08 (leg 20 retired leg 17's M1; before it, 2026-12-04,
-    // leg 19's group F, Y1 to Y5 and Y7, and the defeat record Y6 with cave K, added to leg 14's fit zoom), for the sharp
+    // Reference builds: the fit zoom with group F (Y1 to Y5 and Y7) and the defeat record Y6 with
+    // cave K; the game keeps its own help command text. For the sharp
     // (false) and smoothed (true) looks. A change here means a table or the cave changed: update
-    // on purpose. The last column is the build with the offline help: on GOG it adds G3 (design
-    // leg 20's addendum, recorded 2026-12-08); 1.10's builds are the same either way, which the
+    // on purpose. The last column is the build with the offline help: on GOG it adds G3;
+    // 1.10's builds are the same either way, which the
     // loop below proves by checking both builds against the one pin.
     let reference: &[(&str, Music, bool, &str, bool)] = &[
         ("1.10a-en", Music::Tracks, false, "1c0e2d5e1fd82a7d804963e8245f80c164859b8bdda19c8b359ca584d1c905fa", false),
@@ -1341,7 +1662,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
         ("gog-1.1-en", Music::Off, false, "3da8a4c3c77289a682712d3ce762925bb1b8180f1c7156c97c105d9d09df8d3a", true),
         ("gog-1.1-en", Music::Off, true, "63c298d781e1db2195dc60293a3e0f17182e544eeb5903526603667c176cfe44", true),
     ];
-    // Leg 19's Cybrid shop on (cybrids_for_sale) with the parts locked, and with refit
+    // The Cybrid shop on (cybrids_for_sale) with the parts locked, and with refit
     // (cybrid_refit), Tracks, sharp: (edition, refit, sha256).
     let shop_reference: &[(&str, bool, &str, bool)] = &[
         ("1.10a-en", false, "d433cca50a323503060a670886344b9a371e792254f766105eee117f48cbf0ce", false),
@@ -1352,7 +1673,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
         ("gog-1.1-en", true, "c04f84d654760bf4a7aa54425b832c3879246adde4272e8bf7acb9e1f8039037", true),
     ];
     // Both DLL builds are the same file: GOG's with G2, D1 and D2 is 1.10's with D1 and D2
-    // (recorded 2026-11-27, leg 15: D2, the crash when Save or Open is pressed).
+    // (recorded 2026-11-27; D2, the crash when Save or Open is pressed).
     const DLL_REFERENCE: &str = "9333789746a9216bdc4a9c9eddc8027f0b762268b94b3069ebb581b374d7390f";
     let mut checked = 0;
     let mut builds = vec![("1.10a-en", get("CSTORM.EXE"), get("CWARSDLL.DLL"))];
@@ -1387,7 +1708,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
                 }
             }
         }
-        // Leg 19's Cybrid shop on (cybrids_for_sale), parts locked and refit, default options, sharp.
+        // The Cybrid shop on (cybrids_for_sale), parts locked and refit, default options, sharp.
         for (refit, help) in [(false, false), (true, false), (false, true), (true, true)] {
             let o = GameOptions { cybrids_for_sale: true, cybrid_refit: refit, ..GameOptions::from(&Settings::default()) };
             let select = |p: &patch::Patch| exe_patch_selected_with(p, &o, help);
@@ -1420,7 +1741,7 @@ fn the_1_1_and_gog_editions_patch_cleanly() {
     assert!(checked == 12 || checked == 24, "{checked} builds checked");
 }
 
-// ----- leg 8: the first page identifies the source ------------------------------------------------
+// ----- Install: the first page identifies the source ------------------------------------------------
 
 #[test]
 fn identify_source_refuses_unknown_files_in_plain_words() {

@@ -1,4 +1,4 @@
-/* Revival's seven dialog templates (design D3). Included by app.rc after windows.h and
+/* Revival's seven dialog templates, and the Mods tab's pane. Included by app.rc after windows.h and
    ids.h. Standard controls only, the shell font (DS_SHELLFONT + Segoe UI 9), sizes in dialog
    units so the PerMonitorV2 manifest lets Windows scale them with the monitor's DPI.
    Every id used here must be defined in ids.h: the tests in src/ui/ids.rs check it. */
@@ -8,8 +8,8 @@
 #define CS_DLG_STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
 
 /* ---- 1. Welcome --------------------------------------------------------------------- */
-/* Welcome grows a Music row above Credits only in a build with a track (design leg 9, C9);
-   the Game manual row sits under Project page in every build (design leg 13, D1). */
+/* Welcome grows a Music row above Credits only in a build with a track;
+   the Game manual row sits under Project page in every build. */
 #ifdef REVIVAL_MUSIC
 #define WELCOME_H 310
 #define CREDITS_Y 258
@@ -91,7 +91,7 @@ BEGIN
     PUSHBUTTON      "Cancel", IDC_INSTALL_CANCEL, 235, 124, 55, 14
 END
 
-/* ---- 3. Settings (design leg 22: four tabs) ----------------------------------------- */
+/* ---- 3. Settings (four tabs) ----------------------------------------- */
 /* One template with a tab control: every page's controls are here, each page starting at the
    same top-left inside the tab's page area, and a page change shows one page's controls and
    hides the rest (settings_screen.rs, PAGES). The tab control comes last (see its line); the
@@ -140,7 +140,7 @@ BEGIN
     LTEXT           "NOTE: Only Cybrids destroyed with Revival 0.3.0 or later count, as any save game before at least 0.3.0 did NOT count types of kills.", IDC_SET_CYBRIDS_KILLS_NOTE, 22, 79, 268, 16, NOT WS_VISIBLE
     AUTOCHECKBOX    "Enable &Cybrid customization", IDC_SET_CYBRID_REFIT, 10, 103, 280, 10, WS_TABSTOP | NOT WS_VISIBLE
     LTEXT           "ON: You can refit any part of your Cybrids with equipment your rank allows EXCEPT its battery. OFF: Player-Cybrids cannot be refit.", IDC_SET_CYBRID_REFIT_NOTE, 22, 114, 268, 24, NOT WS_VISIBLE
-    /* page 5: Manual (the owner's wording, 2026-12-09, and leg 20's addendum as he revised it: two
+    /* page 5: Manual (the owner's wording, 2026-12-09, as he later revised it: two
        choices, the first the default) */
     LTEXT           "Select the manual you would prefer to use:", IDC_SET_MANUAL_NOTE, 10, 24, 280, 8, NOT WS_VISIBLE
     AUTORADIOBUTTON "Rev&ival's offline RBXIT manual (recommended)", IDC_SET_MANUAL_REVIVAL, 10, 38, 280, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
@@ -150,6 +150,16 @@ BEGIN
     /* page 6: Updates */
     AUTOCHECKBOX    "A&utomatically check for new versions of Revival", IDC_SET_UPDATES, 10, 24, 280, 10, WS_GROUP | WS_TABSTOP | NOT WS_VISIBLE
     LTEXT           "", IDC_SET_UPDATES_NOTE, 22, 35, 268, 16, SS_NOPREFIX | NOT WS_VISIBLE
+    /* page 7: Mods, only in a build that carries a mod: the
+       groups down the left, the chosen group's mods in a scrolling pane on the right. The pane's
+       place is held by IDC_SET_MODS_PANE until settings_screen.rs puts the pane there (an
+       IDD_MODS_PANE child dialog, filled at run time). The line and button for a settings.toml
+       with a mistake in it take the pane's place instead of it, never with it. */
+    LTEXT           "Mods are OPTIONAL changes to the game. Tick the ones you want, then press Save.", IDC_SET_MODS_INTRO, 10, 24, 280, 16, NOT WS_VISIBLE
+    LISTBOX         IDC_SET_MODS_GROUPS, 10, 44, 80, 138, LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_BORDER | WS_VSCROLL | WS_TABSTOP | NOT WS_VISIBLE
+    LTEXT           "", IDC_SET_MODS_PANE, 96, 44, 194, 138, NOT WS_VISIBLE
+    LTEXT           "The mods settings file (settings.toml) has a mistake in it, so nothing here can be changed.", IDC_SET_MODS_BROKEN, 96, 44, 194, 16, NOT WS_VISIBLE
+    PUSHBUTTON      "Use recommended settings", IDC_SET_MODS_DEFAULTS, 96, 64, 110, 14, WS_TABSTOP | NOT WS_VISIBLE
     /* shared: below the tabs, on every page */
     LTEXT           "", IDC_SET_STATUS, 10, 190, 280, 10, SS_NOPREFIX
     PUSHBUTTON      "Use &recommended settings", IDC_SET_RECOMMENDED, 10, 204, 110, 14
@@ -202,7 +212,7 @@ BEGIN
     DEFPUSHBUTTON   "Cancel", IDC_REMOVE_CANCEL, 210, 106, 60, 14
 END
 
-/* ---- 7. Credits (design leg 10) ------------------------------------------------------ */
+/* ---- 7. Credits ------------------------------------------------------ */
 IDD_CREDITS DIALOGEX 0, 0, 340, 236
 STYLE CS_DLG_STYLE
 EXSTYLE WS_EX_APPWINDOW
@@ -212,4 +222,15 @@ BEGIN
     CONTROL         "", IDC_CREDITS_HEAD, "SysLink", WS_TABSTOP, 10, 8, 320, 18
     CONTROL         "", IDC_CREDITS_TEXT, "RICHEDIT50W", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER | WS_TABSTOP, 10, 30, 320, 176
     DEFPUSHBUTTON   "Close", IDC_CREDITS_CLOSE, 270, 214, 60, 14
+END
+
+/* ---- 8. The Mods tab's pane (the mod layer design) ---------------------------------- */
+/* An empty child dialog with a vertical scroll bar, the size of IDC_SET_MODS_PANE: Settings
+   creates it inside its own window and fills it with each mod's controls at run time (the mods
+   come from data, so they cannot be written here). DS_CONTROL lets Tab move through its controls
+   as part of the Settings window; the scroll bar is shown only when the content is taller. */
+IDD_MODS_PANE DIALOGEX 0, 0, 194, 138
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD | WS_VSCROLL
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
 END

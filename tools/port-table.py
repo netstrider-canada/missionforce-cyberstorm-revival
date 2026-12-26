@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Carry an executable or DLL patch table from one build of the game to another (design leg 7,
-section 2.1). Every address and original byte in the output is read from the target file, never
+"""Carry an executable or DLL patch table from one build of the game to another.
+Every address and original byte in the output is read from the target file, never
 typed: each patch site (and each picture-scale site) is found in the target by searching for the
 source file's bytes around it with every absolute address operand and every call/jump
 displacement treated as "any value", widening the surrounding context until exactly one match

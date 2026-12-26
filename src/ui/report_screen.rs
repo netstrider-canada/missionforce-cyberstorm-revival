@@ -1,4 +1,4 @@
-//! Screen 5, Report a problem (IDD_REPORT, design D9): builds the report zip on the Desktop
+//! Screen 5, Report a problem (IDD_REPORT): builds the report zip on the Desktop
 //! with `report::build`, then opens its folder and the pre-filled GitHub issue. GitHub cannot
 //! take an attachment through a link, so dragging the zip into the issue is the one manual
 //! step, and the screen says so.
@@ -14,7 +14,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::PCWSTR;
 
-/// What the report holds (design D9.1 and the redaction rule in D8).
+/// What the report holds.
 const INFO: &str = "This makes a file on your Desktop that helps us find out what went wrong. It holds \
 the launcher's logs and settings, a check of whether CyberStorm's files are \
 unchanged, and your Windows version and screen size.";
@@ -34,16 +34,12 @@ struct ReportScreen {
 }
 
 impl ReportScreen {
-    /// The issue title, `<edition>, <Windows> build <n>, <what went wrong>` (D9.2), from
+    /// The issue title, `<edition>, <Windows> build <n>, <what went wrong>`, from
     /// `report::title`. Without an install the edition reads "edition unknown".
     fn title(&self) -> String {
         let fallback = Settings::default();
         let s = self.settings.as_ref().unwrap_or(&fallback);
-        let problem = match (self.settings.is_some(), self.exit) {
-            (false, _) => "before installing".to_string(),
-            (true, Some(c)) if c != 0 => format!("exit code {}", super::exit_code_text(c)),
-            _ => String::new(),
-        };
+        let problem = crate::screen_rules::report_problem(self.settings.is_some(), self.exit);
         report::title(s, &report::SystemInfo::collect(), &problem)
     }
 
@@ -65,7 +61,7 @@ impl ReportScreen {
                     l.info("ui/report", &format!("report created: {}", p.zip.display()));
                 }
                 // Note the zip and its fingerprint, so Remove can take it away later, but only
-                // while it is still the file Revival wrote (design leg 6, D6.2).
+                // while it is still the file Revival wrote.
                 let noted = crate::created::record_path()
                     .ok_or_else(|| crate::error::Error::Unsupported("LOCALAPPDATA is not set".into()))
                     .and_then(|path| {

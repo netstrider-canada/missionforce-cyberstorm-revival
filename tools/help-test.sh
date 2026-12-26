@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# help-test.sh - the offline help end to end under Wine (design leg 20, test 2;
-# docs/investigation/leg20-design.md): install one edition with Revival, then check what install
+# help-test.sh - the offline help end to end under Wine:
+# install one edition with Revival, then check what install
 # step 11 left in the game's MANUAL folder, that the game program keeps its own help command
 # text, that Revival's help opener starts the Windows help viewer with the expected argument, and
 # that it falls back to the web manual when the help file is gone.
@@ -8,41 +8,43 @@
 # Usage: DISPLAY=:96 tools/help-test.sh                          the disc (1.00)
 #        DISPLAY=:96 HELP_UPDATE=1 tools/help-test.sh            Sierra's 1.1 update (downloads it)
 #        DISPLAY=:96 HELP_GOG=<GOG folder> tools/help-test.sh    a GOG copy
-# Set WINEPREFIX to a copy of the lane prefix in a folder of its own (README: one lane per folder).
+# Set WINEPREFIX to a copy of the lane prefix in a folder of its own, so two lanes never share one.
 #
 # Checks (ok / FAIL lines):
 #   H1. game\MANUAL holds METALSTO.chm (mj.Jernigan's r7, by hash), MVIEWER2.EXE (Revival's
-#       opener, a 64-bit program naming itself the help opener), RBXIT-HELP-LICENSE.txt and
-#       RBXIT-HELP-README.txt.
+#       opener, a 64-bit program naming itself the help opener), RBXIT-HELP-LICENSE.txt,
+#       RBXIT-HELP-README.txt, and help-topics.txt: the game's 66 help topics, ids 2 to 67, read
+#       by the install from this copy of the game (Revival keeps none of their names).
 #   H2. disc and 1.10: MVIEWER2.EXE.orig is the disc's 16-bit viewer (an NE program); GOG: none.
 #   H3. game\CSTORM.exe holds the game's own text "%sMANUAL\MVIEWER2 -i %s METALSTO.MVB" once and
 #       no "explorer https" text (patch M1 retired).
 #   H4. install.log records the help file's and the opener's hashes.
-#   H5. MVIEWER2.EXE -i Main_Menu METALSTO.MVB, run as the game runs it, writes the trace line
-#       naming html/main_menu.htm and the ms-its argument, and an hh.exe process with that
-#       argument appears; then -i Tola (a Bioderm anchor).
+#   H5. MVIEWER2.EXE -i <topic 5> METALSTO.MVB, run as the game runs it (the topic's name read
+#       from help-topics.txt), writes the trace line naming html/main_menu.htm and the ms-its
+#       argument, and an hh.exe process with that argument appears; then topic 32, the first
+#       Bioderm, goes to its anchor in bioderm_biographies.htm.
 #   H6. negative control: with METALSTO.chm moved away, the trace says "web fallback".
 #   H7. in the game, at the Herc Base of a new career (reached as tools/dialogs-test.sh does):
 #       Help > Contents leaves a Contents trace line (not GOG: its Help menu holds About only), and
 #       the help window is shot over the game; then, in a fresh game, Help > Get Help in the Bioderm
 #       Facility asks for bioderm_facility.htm (not GOG); then, in a third fresh game, the Bioderm
 #       right-click: Bioderm Facility > BioVat, the right button held 0.6 s on the Bioderm's
-#       portrait (game pixels 455, 80: widget 0x20 of PILOTGUI.BOX, 405..505 x 30..130; leg 20 As
-#       built, fourth run) asks for that Bioderm's anchor in bioderm_biographies.htm (Model_001 on a
-#       new career). A quick click is not enough: xdotool's click is too short for the game to see.
+#       portrait (game pixels 455, 80: widget 0x20 of PILOTGUI.BOX, 405..505 x 30..130; seen on
+#       the fourth run) asks for that Bioderm's anchor in bioderm_biographies.htm (the same
+#       Bioderm on every new career). A quick click is not enough: xdotool's click is too short for the game to see.
 #       On GOG the right-click is made in the first game and checked the same way: GOG's own exe
 #       makes the game's help routine return at once (its first byte, file offset 0x75812, is C3),
-#       and Revival's patch G3 puts Sierra's 53 back in a build carrying the offline help (design
-#       leg 20's addendum), which is also checked (H8). GOG has no Contents or Get Help item, and
+#       and Revival's patch G3 puts Sierra's 53 back in a build carrying the offline help (added
+#       2026-12-08), which is also checked (H8). GOG has no Contents or Get Help item, and
 #       F1 does nothing on GOG (seen 2026-12-08), so only the right-click can be tried there.
 #   H0. before any install: the Game manual button (Alt+G on Welcome) writes the bundled manual copy
-#       into %LOCALAPPDATA%\CyberStormRevival\manual (design leg 22), its pages matching their
-#       manifest (leg 20's addendum), and starts the opener there, which (no Edge engine under
+#       into %LOCALAPPDATA%\CyberStormRevival\manual, its pages matching their
+#       manifest, and starts the opener there, which (no Edge engine under
 #       Wine) opens the contents page in the help viewer from there; the log says so.
 #   H1 also: WebView2Loader.dll and its licence, and MANUAL\pages matching its manifest.
 #   H5 also: the default choice (Revival's window) under Wine, which has no Edge engine, records
-#       "window failed" first and then falls back to the help viewer (leg 20's addendum).
-#   H9. with manual = "online" in launcher.toml (design leg 22), the opener run as the game runs
+#       "window failed" first and then falls back to the help viewer.
+#   H9. with manual = "online" in launcher.toml, the opener run as the game runs
 #       it opens the web manual in the browser (trace "online:") and starts no help viewer; then
 #       offline again.
 #   H10. in the game, with manual = "online": Help > Contents (the Bioderm right-click on GOG)
@@ -57,10 +59,13 @@
 #
 # The trace is the opener's test-only log (CSR_HELP_TRACE), exported here so the game inherits it.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 
 set -euo pipefail
 LANE_NAME=help
-SOURCE=disc; [ "${HELP_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${HELP_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$HELP_GOG; }
+HELP_GOG=${HELP_GOG:-${CYBERSTORM_GOG:-}}; SOURCE=disc; [ "${HELP_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${HELP_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$HELP_GOG; }
 # shellcheck source=lane-lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lane-lib.sh"
 trap lane_cleanup EXIT
@@ -82,9 +87,9 @@ browser_hook() {
   wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$work/browser.sh" /f >/dev/null 2>&1
 }
 browser_unhook() { wine reg delete 'HKCU\Software\Wine\WineBrowser' /v Browsers /f >/dev/null 2>&1 || true; }
-WEB_MANUAL="https://www.corgo.org/cs-help/"
+WEB_MANUAL="https://opencyberstorm.net/original/help/"
 # pages_ok DIR: the pages folder DIR holds every file its manifest.sha256 lists, with that hash,
-#   and the contents page among them (leg 20's addendum; the same check as helpmap::check_pages).
+#   and the contents page among them (the same check as helpmap::check_pages).
 pages_ok() {
   python3 -I - "$1" <<'PY'
 import hashlib, pathlib, sys
@@ -100,7 +105,7 @@ assert contents and n > 200, f"{n} pages, contents {contents}"
 print(n)
 PY
 }
-# set_manual revival|online: the manual setting in launcher.toml (design leg 22).
+# set_manual revival|online: the manual setting in launcher.toml.
 set_manual() { sed -i '/^manual = /d' "$TOML"; echo "manual = \"$1\"" >> "$TOML"; }
 
 echo "== 0. set-up"
@@ -121,7 +126,7 @@ pause 2; shot help-bundled; clear_hh; stop
 echo "== 1. install ($SOURCE)"
 lane_install
 
-echo "== H1. the four help files"
+echo "== H1. the help files"
 [ "$(sha "$MAN/METALSTO.chm" 2>/dev/null)" = "$CHM_SHA" ] && ok "H1: METALSTO.chm is the r7 help file" || bad "H1: METALSTO.chm missing or not r7"
 python3 -I - "$MAN/MVIEWER2.EXE" <<'PY' && ok "H1: MVIEWER2.EXE is Revival's 64-bit help opener" || bad "H1: MVIEWER2.EXE is not Revival's opener"
 import sys
@@ -133,6 +138,11 @@ PY
 for f in RBXIT-HELP-LICENSE.txt RBXIT-HELP-README.txt WebView2-LICENSE.txt; do [ -s "$MAN/$f" ] && ok "H1: $f" || bad "H1: no $f"; done
 [ "$(sha "$MAN/WebView2Loader.dll" 2>/dev/null)" = 86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5 ] && ok "H1: WebView2Loader.dll is the pinned loader" || bad "H1: WebView2Loader.dll missing or not the pinned loader"
 n=$(pages_ok "$MAN/pages" 2>&1) && ok "H1: MANUAL\\pages holds $n pages matching its manifest" || bad "H1: MANUAL\\pages: $n"
+# topic ID: the name of the game's help topic ID, as the install read it from this game copy.
+topic() { tr -d '\r' < "$MAN/help-topics.txt" | awk -F'\t' -v i="$1" '$1 == i { print $2; exit }'; }
+ids=$(tr -d '\r' < "$MAN/help-topics.txt" 2>/dev/null | cut -f1 | tr '\n' ' ')
+[ "$ids" = "$(seq -s ' ' 2 67) " ] && [ -n "$(topic 5)" ] && ok "H1: help-topics.txt holds the game's topics 2 to 67, read from this copy" || bad "H1: help-topics.txt: ids '$ids'"
+T5=$(topic 5); T18=$(topic 18); T32=$(topic 32)
 
 echo "== H2. the disc's viewer"
 if [ "$SOURCE" = gog ]; then
@@ -159,29 +169,30 @@ done
 
 echo "== H5. the opener starts the help viewer"
 stop; clear_hh; : > "$trace"
-wine "C:\\Games\\CyberStorm\\game\\MANUAL\\MVIEWER2.EXE" -i Main_Menu METALSTO.MVB >/dev/null 2>&1 || true
+wine "C:\\Games\\CyberStorm\\game\\MANUAL\\MVIEWER2.EXE" -i "$T5" METALSTO.MVB >/dev/null 2>&1 || true
 wait_for 20 bash -c "ps -eo args | grep -qi '[h]h\.exe .*main_menu'" || true
 want='ms-its:C:\Games\CyberStorm\game\MANUAL\METALSTO.chm::/html/main_menu.htm'
-grep -qF "topic=Main_Menu page=html/main_menu.htm hh=" "$trace" && grep -qF "arg=$want" "$trace" && ok "H5: the trace names main_menu.htm and $want" || bad "H5: trace: $(cat "$trace")"
+grep -qF "topic=$T5 page=html/main_menu.htm hh=" "$trace" && grep -qF "arg=$want" "$trace" && ok "H5: the trace names main_menu.htm and $want" || bad "H5: trace: $(cat "$trace")"
 # Revival's window first: WebView2 has no Edge engine under Wine, so it must fail and fall back.
-if grep -q "topic=Main_Menu window failed: " "$trace"; then
+if grep -qF "topic=$T5 window failed: " "$trace"; then
   ok "H5: Revival's window was tried first and fell back to the help viewer: $(grep -m1 'window failed' "$trace")"
-elif grep -q "topic=Main_Menu page=html/main_menu.htm window=" "$trace"; then
+elif grep -qF "topic=$T5 page=html/main_menu.htm window=" "$trace"; then
   ok "H5: Revival's window opened under Wine (WebView2 runs here): $(grep -m1 'window=' "$trace")"
 else
   bad "H5: no line for Revival's window in the trace: $(cat "$trace")"
 fi
 hh_args | grep -qiF "$want" && ok "H5: hh.exe runs with that one argument" || bad "H5: no hh.exe with $want (running: $(hh_args))"
 pause 3; shot help-main-menu
-wine "C:\\Games\\CyberStorm\\game\\MANUAL\\MVIEWER2.EXE" -i Tola METALSTO.MVB >/dev/null 2>&1 || true
+wine "C:\\Games\\CyberStorm\\game\\MANUAL\\MVIEWER2.EXE" -i "$T32" METALSTO.MVB >/dev/null 2>&1 || true
 pause 3
-grep -qF "topic=Tola page=html/bioderm_biographies.htm#tola" "$trace" && ok "H5: Tola goes to its anchor" || bad "H5: Tola: $(tail -1 "$trace")"
+a32=$(echo "$T32" | tr 'A-Z' 'a-z')
+grep -qF "topic=$T32 page=html/bioderm_biographies.htm#$a32" "$trace" && ok "H5: topic 32, the first Bioderm, goes to its anchor #$a32" || bad "H5: topic 32: $(tail -1 "$trace")"
 
 echo "== H6. negative control: the help file moved away"
 stop; clear_hh
 mv "$MAN/METALSTO.chm" "$work/METALSTO.chm"
 browser_hook
-wine "C:\\Games\\CyberStorm\\game\\MANUAL\\MVIEWER2.EXE" -i Main_Menu METALSTO.MVB >/dev/null 2>&1 || true
+wine "C:\\Games\\CyberStorm\\game\\MANUAL\\MVIEWER2.EXE" -i "$T5" METALSTO.MVB >/dev/null 2>&1 || true
 pause 3
 tail -1 "$trace" | grep -q "web fallback" && ok "H6: without the help file the opener falls back to the web ($(tail -1 "$trace"))" || bad "H6: no web fallback: $(tail -1 "$trace")"
 browser_unhook
@@ -189,9 +200,9 @@ mv "$work/METALSTO.chm" "$MAN/METALSTO.chm"
 
 echo "== H9. the online setting: the opener opens the web manual"
 stop; clear_hh; : > "$trace"; set_manual online; browser_hook
-wine "C:\\Games\\CyberStorm\\game\\MANUAL\\MVIEWER2.EXE" -i Main_Menu METALSTO.MVB >/dev/null 2>&1 || true
+wine "C:\\Games\\CyberStorm\\game\\MANUAL\\MVIEWER2.EXE" -i "$T5" METALSTO.MVB >/dev/null 2>&1 || true
 wait_for 15 grep -qF "$WEB_MANUAL" "$browser_file" || true; pause 2
-grep -qF "topic=Main_Menu online: $WEB_MANUAL" "$trace" && ok "H9: with manual = online the opener chose the web manual: $(tail -1 "$trace")" || bad "H9: trace: '$(cat "$trace")'"
+grep -qF "topic=$T5 online: $WEB_MANUAL" "$trace" && ok "H9: with manual = online the opener chose the web manual: $(tail -1 "$trace")" || bad "H9: trace: '$(cat "$trace")'"
 grep -qF "$WEB_MANUAL" "$browser_file" && ok "H9: the browser was asked for $WEB_MANUAL" || bad "H9: the browser was not asked for the web manual ('$(cat "$browser_file")')"
 [ -z "$(hh_pids)" ] && ok "H9: no help viewer started" || bad "H9: a help viewer started: $(hh_args)"
 browser_unhook; set_manual revival
@@ -233,7 +244,7 @@ else
         # The facility's menu bar is Game, Battle, Base, Pilots, Help on every edition (1.10 shows no
         # Special menu there), so its Help sits at 200 (seen 2026-12-08 on the disc and 1.10).
         pick 200 30
-        traced Bioderm_Facility html/bioderm_facility.htm && ok "H7: Help > Get Help in the Bioderm Facility asked for its page: $(head -1 "$trace")" \
+        traced "$T18" html/bioderm_facility.htm && ok "H7: Help > Get Help in the Bioderm Facility asked for its page: $(head -1 "$trace")" \
           || bad "H7: Get Help in the Bioderm Facility: trace '$(cat "$trace")'"
         help_shot help-game-gethelp
       else
@@ -249,9 +260,9 @@ else
       rclick_hold 455 80
       wait_for 20 grep -qF "page=html/bioderm_biographies.htm#" "$trace" || true
       l=$(grep -m1 "page=html/bioderm_biographies.htm#" "$trace" || true)
-      t=${l#topic=}; t=${t%% *}
+      t=${l#topic=}; t=${t%% page=*}
       # The topic must be one of the 30 Bioderm names, ids 32 to 61 of the game's topic table.
-      [ -n "$l" ] && awk -F'\t' -v t="$t" '$1 >= 32 && $1 <= 61 && $2 == t { f = 1 } END { exit !f }' "$CRATE/resources/help/helplink-topics.txt" \
+      [ -n "$l" ] && tr -d '\r' < "$MAN/help-topics.txt" | awk -F'\t' -v t="$t" '$1 >= 32 && $1 <= 61 && $2 == t { f = 1 } END { exit !f }' \
         && ok "H7: a right-click held on the BioVat's Bioderm portrait asked for that Bioderm's history: $l" \
         || bad "H7: the Bioderm right-click: trace '$(cat "$trace")'"
       help_shot help-game-bioderm

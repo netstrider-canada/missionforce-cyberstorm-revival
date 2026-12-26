@@ -1,4 +1,4 @@
-//! The launcher's log (design D8): `%LOCALAPPDATA%\CyberStormRevival\logs\launcher-YYYY-MM-DD.log`,
+//! The launcher's log: `%LOCALAPPDATA%\CyberStormRevival\logs\launcher-YYYY-MM-DD.log`,
 //! one line per event:
 //!
 //! ```text

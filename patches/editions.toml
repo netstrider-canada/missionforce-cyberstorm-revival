@@ -17,8 +17,8 @@ cwarsdll_size = 327680
 cybdata1_size = 4229331
 cybdata1_sha256 = "eae52f28bfb7085bf5afbe9325e341462edb3dd274853d2cd5bc8bab001b39bb"
 # CYBDATA1.RBX with the nine Cybrid picture sets fitted to the 80 x 80 cell, twelve pictures each
-# with the green Shields pictures, by src/picture.rs (design leg 19, the Cybrid ring pictures and
-# the green Shields panel pictures), made from this edition's file on 2026-12-08.
+# with the green Shields pictures, by src/picture.rs (the Cybrid ring pictures and the green
+# Shields panel pictures), made from this edition's file on 2026-12-08.
 cybdata1_fitted_sha256 = "a47d90d23b4d9336d274e0739d6fb9121770d01c3d7a15a02153f9dd76538511"
 cybdata2_size = 15306390
 cybdata3_size = 16805969
@@ -33,7 +33,7 @@ dll_patches = "cwarsdll-1.00a-en.toml"
 
 # Sierra's official update (CSTORM11, English only), applied by Revival from the 1.00 disc when
 # the player ticks it (src/update.rs), or found already applied in a folder copy. Hashes from
-# three runs of Sierra's own patcher, 2026-11-18 (design leg 7, fact 12). The sound archives
+# three runs of Sierra's own patcher, 2026-11-18. The sound archives
 # are the 1.00 disc's, untouched by the update.
 [[edition]]
 id = "1.10a-en"
@@ -56,7 +56,7 @@ exe_patches = "cstorm-1.10a-en.toml"
 dll_patches = "cwarsdll-1.10a-en.toml"
 
 # The GOG release (product 2099484877, build 52460309105395541): Sierra's 1.10 with GOG's own
-# changes (design leg 7, section 3.4). Hashes from the maintainer's copy, 2026-11-18. Two sound archives
+# changes. Hashes from the maintainer's copy, 2026-11-18. Two sound archives
 # hold the disc's sounds in another order, so the fixed sizes are the disc's.
 [[edition]]
 id = "gog-1.1-en"

@@ -1,6 +1,6 @@
 //! The RBX/WAX audio pipeline on synthetic data: an archive the test builds itself, and sounds
 //! the test encodes itself. No byte of the game is used; the byte-for-byte check against the
-//! real archives is `tools/audio-oracle.sh`, run outside the repo.
+//! real archives is `tools/audio-oracle.sh`, run against the player's own game files.
 //!
 //! It uses the crate's library, like any other caller would.
 

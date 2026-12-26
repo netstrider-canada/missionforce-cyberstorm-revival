@@ -4,8 +4,8 @@
 //! `#define`s for windres; the tests at the bottom parse both files (and `resources/dialogs.rc`)
 //! and fail when they drift, so a renumbered control can never silently break a dialog.
 //!
-//! Ranges: icon 1, bitmap 2, dialogs 100..199, controls 1000..1999 (grouped by dialog in hundreds of
-//! ten), timers and messages are not resources and live in `mod.rs`.
+//! Ranges: icon 1, bitmap 2, dialogs 100..199, controls 1000..1999 (each dialog's in
+//! its own blocks, as the headings below show), timers and messages are not resources and live in `mod.rs`.
 
 // --- Icon --------------------------------------------------------------------------------
 /// The application icon (16 to 256 px in `resources/app.ico`, built by `tools/make-art.sh`).
@@ -18,16 +18,19 @@ pub const IDB_BANNER: u16 = 2;
 pub const IDD_WELCOME: u16 = 100;
 /// Installing from the disc or a folder copy of it.
 pub const IDD_INSTALL: u16 = 101;
-/// Settings, in six tabs: Your game, Picture, Sound, Cybrids, Manual, Updates (design leg 22).
+/// Settings, in six tabs: Your game, Picture, Sound, Cybrids, Manual, Updates; a seventh, Mods, in builds with a mod.
 pub const IDD_SETTINGS: u16 = 102;
 /// Shown while the game runs.
 pub const IDD_PLAY: u16 = 103;
 /// Building the problem report and opening the GitHub issue.
 pub const IDD_REPORT: u16 = 104;
-/// Removing everything Revival made (design leg 6).
+/// Removing everything Revival made.
 pub const IDD_REMOVE: u16 = 105;
-/// Credits and licences (design leg 10).
+/// Credits and licences.
 pub const IDD_CREDITS: u16 = 106;
+/// The Mods tab's scrolling pane in Settings: an empty child dialog that
+/// Settings fills with each mod's tick box, note and settings at run time.
+pub const IDD_MODS_PANE: u16 = 107;
 
 // --- Welcome -----------------------------------------------------------------------------
 /// The banner picture across the top of Welcome (a static control showing IDB_BANNER).
@@ -40,25 +43,25 @@ pub const IDC_WELCOME_PLAY: u16 = 1002;
 pub const IDC_WELCOME_SETTINGS: u16 = 1003;
 /// Quit.
 pub const IDC_WELCOME_QUIT: u16 = 1005;
-/// Uninstall... (enabled when Revival has made anything to remove).
+/// Uninstall... (always enabled: Revival makes its log folder the moment it starts).
 pub const IDC_WELCOME_REMOVE: u16 = 1006;
 /// Project page (opens the GitHub page in the browser).
 pub const IDC_WELCOME_PROJECT: u16 = 1007;
-/// Music off / Music on (present only in a build with a track, design leg 9).
+/// Music off / Music on (present only in a build with a track).
 pub const IDC_WELCOME_MUSIC: u16 = 1004;
-/// The line beside it, a link control naming the tune and its composer (design leg 9).
+/// The line beside it, a link control naming the tune and its composer.
 pub const IDC_WELCOME_MUSIC_NOTE: u16 = 1009;
-/// Credits... (opens the Credits screen; design leg 10).
+/// Credits... (opens the Credits screen).
 pub const IDC_WELCOME_CREDITS: u16 = 1010;
 /// The line at the top of Welcome: "Use this launcher to:", or news of a new version with an
-/// Update link, or the state of rebuilding the game for a new version (design leg 12).
+/// Update link, or the state of rebuilding the game for a new version.
 pub const IDC_WELCOME_NOTICE: u16 = 1011;
-/// Game manual (opens the CyberStorm Museum's web copy of the game's help; design leg 13).
+/// Game manual (opens the manual chosen in Settings).
 pub const IDC_WELCOME_MANUAL: u16 = 1012;
 
 // --- Install -----------------------------------------------------------------------------
 // Install 1100..1139: one template, five pages of controls shown and hidden; every Alt+letter
-// in it must be unique across pages (design leg 8, section 9).
+// in it must be unique across pages.
 /// The page heading (every page).
 pub const IDC_INSTALL_HEAD: u16 = 1100;
 /// Where is your game?: the first source row (radio).
@@ -99,7 +102,7 @@ pub const IDC_INSTALL_STATUS: u16 = 1126;
 pub const IDC_INSTALL_SHORTCUT: u16 = 1130;
 /// Done: the note.
 pub const IDC_INSTALL_DONE_NOTE: u16 = 1131;
-/// Done: "Automatically check for new versions of Revival" (design leg 12; unticked).
+/// Done: "Automatically check for new versions of Revival" (unticked).
 pub const IDC_INSTALL_UPDATES: u16 = 1132;
 /// Done: the line under it saying what the check sends.
 pub const IDC_INSTALL_UPDATES_NOTE: u16 = 1133;
@@ -140,22 +143,22 @@ pub const IDC_SET_CANCEL: u16 = 1042;
 /// Use recommended settings: put the starting settings back in the controls (not saved yet).
 pub const IDC_SET_RECOMMENDED: u16 = 1043;
 /// The read-only "Your CyberStorm game version" line (the update is chosen only at install),
-/// with "Your detected screen size: W x H" on the line below it in the same box (design leg 22).
+/// with "Your detected screen size: W x H" on the line below it in the same box.
 pub const IDC_SET_VERSION: u16 = 1044;
-/// "Automatically check for new versions of Revival" (design leg 12).
+/// "Automatically check for new versions of Revival".
 pub const IDC_SET_UPDATES: u16 = 1045;
 /// The line under it saying what the check sends.
 pub const IDC_SET_UPDATES_NOTE: u16 = 1046;
-/// "Apply a smoothing filter" check box (design leg 14, D6).
+/// "Apply a smoothing filter" check box.
 pub const IDC_SET_SMOOTH: u16 = 1047;
-/// "Enable buying and selling of Cybrids" check box (design leg 19, `cybrids_for_sale`).
+/// "Enable buying and selling of Cybrids" check box (`cybrids_for_sale`).
 pub const IDC_SET_CYBRIDS: u16 = 1048;
-/// "Enable Cybrid customization" check box (design leg 19, `cybrid_refit`);
+/// "Enable Cybrid customization" check box (`cybrid_refit`);
 /// enabled only while [`IDC_SET_CYBRIDS`] is ticked.
 pub const IDC_SET_CYBRID_REFIT: u16 = 1049;
-// Settings 1200..1223: added with the tabs (design leg 22). Every note and label has an id so a
+// Settings 1200..1223: added with the tabs. Every note and label has an id so a
 // page change can show and hide it.
-/// The tab control across the top: Your game, Picture, Sound, Cybrids, Manual, Updates (design leg 22).
+/// The tab control across the top: Your game, Picture, Sound, Cybrids, Manual, Updates, and Mods in builds with a mod.
 pub const IDC_SET_TABS: u16 = 1200;
 /// Picture: "The picture is made as large as your screen or window allows."
 pub const IDC_SET_PICTURE_NOTE: u16 = 1201;
@@ -187,8 +190,8 @@ pub const IDC_SET_TABS_NOTE: u16 = 1215;
 pub const IDC_SET_RECOMMENDED_NOTE: u16 = 1216;
 /// Your game: the line about Save.
 pub const IDC_SET_SAVE_NOTE: u16 = 1217;
-/// Manual: "Revival's offline RBXIT manual (recommended)" radio (design leg 22, `manual = "revival"`,
-/// leg 20's addendum); the default.
+/// Manual: "Revival's offline RBXIT manual (recommended)" radio (`manual = "revival"`);
+/// the default.
 pub const IDC_SET_MANUAL_REVIVAL: u16 = 1218;
 /// Manual: the line under it.
 pub const IDC_SET_MANUAL_REVIVAL_NOTE: u16 = 1219;
@@ -198,8 +201,21 @@ pub const IDC_SET_MANUAL_ONLINE: u16 = 1220;
 pub const IDC_SET_MANUAL_ONLINE_NOTE: u16 = 1221;
 /// Manual: the line above the two choices.
 pub const IDC_SET_MANUAL_NOTE: u16 = 1222;
-/// Cybrids: the NOTE under the buying and selling box's line (only kills made with 0.3.0 or later count).
+/// Cybrids: the note under the buying and selling box's line (only kills made with 0.3.0 or later count).
 pub const IDC_SET_CYBRIDS_KILLS_NOTE: u16 = 1223;
+// Settings 1224..1228: the Mods tab, shown only when the build carries a mod.
+/// Mods: the line at the top of the page.
+pub const IDC_SET_MODS_INTRO: u16 = 1224;
+/// Mods: the list of groups down the left, each with "on / all".
+pub const IDC_SET_MODS_GROUPS: u16 = 1225;
+/// Mods: the place of the scrolling pane; at run time the pane itself ([`IDD_MODS_PANE`]) takes
+/// this id and this place.
+pub const IDC_SET_MODS_PANE: u16 = 1226;
+/// Mods: the line shown instead of the pane when settings.toml has a mistake in it.
+pub const IDC_SET_MODS_BROKEN: u16 = 1227;
+/// Mods: "Use recommended settings", shown with that line: replaces the broken file with a
+/// fresh one (the shared IDC_SET_RECOMMENDED is hidden on the page meanwhile).
+pub const IDC_SET_MODS_DEFAULTS: u16 = 1228;
 
 // --- Play --------------------------------------------------------------------------------
 /// "Running... 1:23", then the exit result.
@@ -235,7 +251,7 @@ pub const IDC_REMOVE_GO: u16 = 1072;
 /// Cancel (the default button).
 pub const IDC_REMOVE_CANCEL: u16 = 1073;
 
-// --- Credits (design leg 10) ------------------------------------------------------------
+// --- Credits ------------------------------------------------------------
 /// The line above the text: name, version, licence, the project link.
 pub const IDC_CREDITS_HEAD: u16 = 1080;
 /// The read-only text box holding the credits and every licence.

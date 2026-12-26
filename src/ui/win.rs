@@ -1,4 +1,4 @@
-//! Thin wrappers over the Win32 dialog calls the five screens use, so each screen is plain
+//! Thin wrappers over the Win32 dialog calls the screens use, so each screen is plain
 //! Rust and every `unsafe` block lives here or next to a single system call with its reason.
 //!
 //! The dialog model: [`show`] runs one modal dialog from a template in this executable and
@@ -33,7 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MESSAGEBOX_STYLE,
     MessageBoxW, PostMessageW, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_HIDE, SW_SHOW,
     SendDlgItemMessageW, SendMessageW, SetDlgItemTextW, SetWindowTextW, SetTimer, SetWindowLongPtrW, ShowWindow,
-    WM_APP, WM_COMMAND, WM_CTLCOLORSTATIC, WM_LBUTTONUP, WM_GETFONT, WM_INITDIALOG, WM_NOTIFY, WM_SETFONT, WM_SETICON, WM_TIMER,
+    WM_APP, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_LBUTTONUP, WM_GETFONT, WM_INITDIALOG, WM_NOTIFY, WM_SETFONT, WM_SETICON, WM_TIMER,
     BM_SETSTYLE, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, DM_GETDEFID, GetDlgCtrlID,
 };
 use windows::core::{PCWSTR, w};
@@ -82,12 +82,12 @@ pub trait Screen {
         None
     }
     /// The link in link control `id` was clicked, or Enter was pressed on it (`WM_NOTIFY`'s
-    /// `NM_CLICK` / `NM_RETURN`; Welcome's music credit, design leg 9 C6).
+    /// `NM_CLICK` / `NM_RETURN`; Welcome's music credit).
     fn link(&mut self, _h: HWND, _id: u16) {}
     /// A link inside rich edit `id` (marked with [`mark_links`]) was clicked; `url` is its text.
     fn text_link(&mut self, _h: HWND, _id: u16, _url: &str) {}
     /// Any other `WM_NOTIFY` from control `id` with notification `code` (Settings' tab control
-    /// sends `TCN_SELCHANGE` when a tab is chosen, design leg 22).
+    /// sends `TCN_SELCHANGE` when a tab is chosen).
     fn notify(&mut self, _h: HWND, _id: u16, _code: u32) {}
 }
 
@@ -105,6 +105,10 @@ pub fn show<S: Screen>(template: u16, screen: S) -> (isize, S) {
 
 /// The one dialog procedure, monomorphised per screen type.
 unsafe extern "system" fn dialog_proc<S: Screen>(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> isize {
+    // An owner-drawn list's lines are drawn the same way on every screen, whatever it is doing.
+    if msg == WM_DRAWITEM && draw_list_line(lp) {
+        return 1;
+    }
     if msg == WM_INITDIALOG {
         // SAFETY: h is the dialog being created; lp is the &RefCell<S> that show() passed
         // through DialogBoxParamW and that lives until the dialog is gone.
@@ -213,8 +217,8 @@ fn set_icons(h: HWND) {
 }
 
 /// Whether Windows' high-contrast mode is on. A screen that colours its own text gives the
-/// system's colours back while it is, so the player's chosen theme decides every colour (design
-/// leg 22, rule 6: system colours, tested in high contrast). Asked afresh on each paint, so
+/// system's colours back while it is, so the player's chosen theme decides every colour
+/// (system colours, tested in high contrast). Asked afresh on each paint, so
 /// turning the mode on or off with the window open takes effect at the next repaint.
 pub fn high_contrast() -> bool {
     let mut hc = HIGHCONTRASTW { cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
@@ -246,7 +250,7 @@ pub fn set_title(h: HWND, text: &str) {
 }
 
 /// The first screen's title: Revival's name and its version, so the version is always in sight
-/// and on the taskbar (the maintainer, 2026-11-24, 1A). Message boxes keep the bare [`CAPTION`].
+/// and on the taskbar. Message boxes keep the bare [`CAPTION`].
 pub fn main_title() -> String {
     format!("{CAPTION} {}", crate::install::LAUNCHER_VERSION)
 }
@@ -295,7 +299,7 @@ pub fn show_dialog(h: HWND, on: bool) {
 }
 
 /// Give control `id` a Tab stop, or take it away (Welcome's notice line has one only while it
-/// carries a link, design leg 12, section 8).
+/// carries a link).
 pub fn set_tabstop(h: HWND, id: u16, on: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, WS_TABSTOP};
     let c = item(h, id);
@@ -413,7 +417,7 @@ pub fn first_visible_line(h: HWND, id: u16) -> usize {
 
 /// Show edit control `id` from line `line` on, with the caret at that line's start and nothing
 /// selected. Used after the dialog manager selected the whole text (and scrolled to its end) when
-/// Tab moved the focus into the box, so the reader is back where they were (design leg 10, D8).
+/// Tab moved the focus into the box, so the reader is back where they were.
 pub fn show_from_line(h: HWND, id: u16, line: usize) {
     const EM_SETSEL: u32 = 0x00B1;
     const EM_LINEINDEX: u32 = 0x00BB;
@@ -514,7 +518,7 @@ pub fn key_held(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) ->
 /// the visual style's tab-page texture (`EnableThemeDialogTexture`, `ETDT_ENABLETAB`), so
 /// controls laid on a tab control's page match the page instead of showing the plain dialog
 /// colour in a band behind each one (white page, grey bands on Windows 10 and 11 and Wine's
-/// light theme, found in the design leg 22 review). Without a visual style it changes nothing.
+/// light theme, found when the screens were reviewed). Without a visual style it changes nothing.
 pub fn use_tab_page_texture(h: HWND) {
     use windows::Win32::UI::Controls::{ETDT_ENABLE, ETDT_USETABTEXTURE, EnableThemeDialogTexture};
     // SAFETY: a flag set on our own live dialog; a failure (no visual style) is harmless.
@@ -561,7 +565,7 @@ thread_local! {
 /// Hook the dialog boxes' own message loop on this thread (`WH_MSGFILTER`, code
 /// `MSGF_DIALOGBOX`): `f` sees every message before the dialog manager does, and returning
 /// true eats it. A modal dialog's loop handles Tab itself, so this is the documented way in for
-/// keys such as Ctrl+Tab (design leg 22). One hook at a time: a new one replaces the old. False
+/// keys such as Ctrl+Tab. One hook at a time: a new one replaces the old. False
 /// when Windows refused the hook. Remove it with [`clear_msg_filter`] when the window ends.
 pub fn set_msg_filter(f: impl FnMut(&windows::Win32::UI::WindowsAndMessaging::MSG) -> bool + 'static) -> bool {
     use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -601,7 +605,7 @@ unsafe extern "system" fn msg_filter_proc(code: i32, wp: WPARAM, lp: LPARAM) -> 
 }
 
 /// Control `id`'s rectangle in dialog `h`'s client pixels: (left, top, width, height).
-fn client_rect(h: HWND, id: u16) -> (i32, i32, i32, i32) {
+pub(crate) fn client_rect(h: HWND, id: u16) -> (i32, i32, i32, i32) {
     use windows::Win32::Foundation::{POINT, RECT};
     use windows::Win32::Graphics::Gdi::MapWindowPoints;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
@@ -639,7 +643,7 @@ fn text_height(h: HWND, id: u16) -> i32 {
 /// Lay static controls `ids` out top to bottom from the first one's place: each made exactly as
 /// tall as its text as Windows wraps it, with `gap` dialog units between one's last line and the
 /// next one's first. So the gaps stay even whatever the font does: the same note takes one line on
-/// Windows and two under Wine, and a long edition name wraps the version line (design leg 22, the
+/// Windows and two under Wine, and a long edition name wraps the version line (the
 /// Your game tab; 2026-12-10, after a one-line note left a double gap on Windows 11).
 pub fn stack_to_text(h: HWND, ids: &[u16], gap: i32) {
     use windows::Win32::Foundation::RECT;
@@ -656,6 +660,154 @@ pub fn stack_to_text(h: HWND, ids: &[u16], gap: i32) {
         let _ = unsafe { SetWindowPos(item(h, id), None, x, top, w, need, SWP_NOZORDER | SWP_NOACTIVATE) };
         top += need + g.bottom;
     }
+}
+
+/// Post `WM_COMMAND` from control `id` with notification `code` to dialog `h`, to be handled
+/// once the current message is done (the screen may be busy with it).
+pub fn post_command(h: HWND, id: u16, code: u16) {
+    let wp = WPARAM(usize::from(id) | (usize::from(code) << 16));
+    // SAFETY: posting a plain command message to our own live dialog.
+    let _ = unsafe { PostMessageW(Some(h), WM_COMMAND, wp, LPARAM(0)) };
+}
+
+/// How many tabs tab control `id` has.
+pub fn tab_count(h: HWND, id: u16) -> usize {
+    use windows::Win32::UI::Controls::TCM_GETITEMCOUNT;
+    // SAFETY: TCM_GETITEMCOUNT takes no parameters.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), TCM_GETITEMCOUNT, WPARAM(0), LPARAM(0)) }.0.max(0) as usize
+}
+
+/// Fill list box `id` with `lines` (each may hold one tab), keeping the chosen line. The list is
+/// owner-drawn ([`draw_list_line`]): the text before the tab at the left, the text after it
+/// against the right edge, so counts of different widths line up on their right (a list box's own
+/// tab stops are left stops only). Each line is as tall as the list's font.
+pub fn list_fill(h: HWND, id: u16, lines: &[String]) {
+    use windows::Win32::Graphics::Gdi::{GetDC, GetTextMetricsW, ReleaseDC, SelectObject, TEXTMETRICW};
+    use windows::Win32::UI::WindowsAndMessaging::{LB_ADDSTRING, LB_RESETCONTENT, LB_SETITEMHEIGHT};
+    let ctl = item(h, id);
+    let was = list_selected(h, id);
+    let mut tm = TEXTMETRICW::default();
+    // SAFETY: a device context of our own list with its font selected while the font's height is
+    // read, the old font put back and the DC released.
+    unsafe {
+        let dc = GetDC(Some(ctl));
+        let font = HGDIOBJ(SendMessageW(ctl, WM_GETFONT, None, None).0 as *mut c_void);
+        let old = SelectObject(dc, font);
+        let _ = GetTextMetricsW(dc, &mut tm);
+        SelectObject(dc, old);
+        ReleaseDC(Some(ctl), dc);
+    }
+    // SAFETY: LB_SETITEMHEIGHT takes the height in lParam; LB_ADDSTRING copies each NUL-terminated
+    // string, which outlives its call.
+    unsafe {
+        if tm.tmHeight > 0 {
+            SendMessageW(ctl, LB_SETITEMHEIGHT, Some(WPARAM(0)), Some(LPARAM(tm.tmHeight as isize)));
+        }
+        SendMessageW(ctl, LB_RESETCONTENT, None, None);
+        for l in lines {
+            let w = wide(l);
+            SendMessageW(ctl, LB_ADDSTRING, None, Some(LPARAM(w.as_ptr() as isize)));
+        }
+    }
+    list_select(h, id, was.unwrap_or(0).min(lines.len().saturating_sub(1)));
+}
+
+/// The two parts of an owner-drawn list line: the text before its first tab, and the text after
+/// it (empty when it has none).
+pub(crate) fn list_line_parts(line: &str) -> (&str, &str) {
+    line.split_once('\t').unwrap_or((line, ""))
+}
+
+/// `WM_DRAWITEM` for an owner-drawn list box with strings (Settings' Mods group list): the line's
+/// background in the system's colours (highlighted when chosen, plain while the list is greyed),
+/// the text before the tab at the left and the text after it against the right edge, each a few
+/// pixels in from the edge as a list box draws its text, and the focus rectangle. Returns false
+/// for anything that is not a list box, which is left to the default handling.
+fn draw_list_line(lp: LPARAM) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, DT_CALCRECT, DT_END_ELLIPSIS, DT_LEFT,
+        DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DrawFocusRect, DrawTextW, FillRect, SelectObject, SetBkMode,
+        TRANSPARENT,
+    };
+    use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED, ODT_LISTBOX};
+    use windows::Win32::UI::WindowsAndMessaging::{LB_GETTEXT, LB_GETTEXTLEN};
+    if lp.0 == 0 {
+        return false;
+    }
+    // SAFETY: lParam of WM_DRAWITEM points at a DRAWITEMSTRUCT alive for this message.
+    let d = unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) };
+    if d.CtlType != ODT_LISTBOX {
+        return false;
+    }
+    let st = d.itemState.0;
+    let focus = st & ODS_FOCUS.0 != 0 && st & ODS_NOFOCUSRECT.0 == 0;
+    if d.itemID == u32::MAX {
+        // An empty list: only the focus rectangle.
+        if focus {
+            // SAFETY: drawing on the DC the list handed us for this message.
+            let _ = unsafe { DrawFocusRect(d.hDC, &d.rcItem) };
+        }
+        return true;
+    }
+    // SAFETY: LB_GETTEXTLEN takes the index; LB_GETTEXT copies the line into a buffer one longer.
+    let line = unsafe {
+        let n = SendMessageW(d.hwndItem, LB_GETTEXTLEN, Some(WPARAM(d.itemID as usize)), None).0.max(0) as usize;
+        let mut buf = vec![0u16; n + 1];
+        let got = SendMessageW(d.hwndItem, LB_GETTEXT, Some(WPARAM(d.itemID as usize)), Some(LPARAM(buf.as_mut_ptr() as isize))).0;
+        String::from_utf16_lossy(&buf[..got.clamp(0, n as isize) as usize])
+    };
+    let (left, right) = list_line_parts(&line);
+    let disabled = st & ODS_DISABLED.0 != 0;
+    let chosen = st & ODS_SELECTED.0 != 0 && !disabled;
+    let (bg, fg) = match (chosen, disabled) {
+        (_, true) => (COLOR_WINDOW, COLOR_GRAYTEXT),
+        (true, _) => (COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT),
+        _ => (COLOR_WINDOW, COLOR_WINDOWTEXT),
+    };
+    let r = d.rcItem;
+    let pad = 2;
+    // SAFETY: drawing on the DC the list handed us for this message, with the list's own font
+    // selected for the text and the old font put back; the brushes are the system's, never deleted.
+    unsafe {
+        FillRect(d.hDC, &r, GetSysColorBrush(bg));
+        let font = HGDIOBJ(SendMessageW(d.hwndItem, WM_GETFONT, None, None).0 as *mut c_void);
+        let old = SelectObject(d.hDC, font);
+        SetBkMode(d.hDC, TRANSPARENT);
+        SetTextColor(d.hDC, COLORREF(GetSysColor(fg)));
+        let mut rr = RECT { left: r.left + pad, top: r.top, right: r.right - pad, bottom: r.bottom };
+        let mut rt: Vec<u16> = right.encode_utf16().collect();
+        let mut used = 0;
+        if !rt.is_empty() {
+            let mut m = rr;
+            DrawTextW(d.hDC, &mut rt, &mut m, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+            used = m.right - m.left;
+            DrawTextW(d.hDC, &mut rt, &mut rr, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        }
+        let mut lr = RECT { left: r.left + pad, top: r.top, right: r.right - pad - used - if used > 0 { 2 * pad } else { 0 }, bottom: r.bottom };
+        let mut lt: Vec<u16> = left.encode_utf16().collect();
+        DrawTextW(d.hDC, &mut lt, &mut lr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(d.hDC, old);
+        if focus {
+            let _ = DrawFocusRect(d.hDC, &r);
+        }
+    }
+    true
+}
+
+/// The chosen line of list box `id`.
+pub fn list_selected(h: HWND, id: u16) -> Option<usize> {
+    use windows::Win32::UI::WindowsAndMessaging::LB_GETCURSEL;
+    // SAFETY: LB_GETCURSEL takes no parameters and returns an index or LB_ERR (-1).
+    let i = unsafe { SendDlgItemMessageW(h, i32::from(id), LB_GETCURSEL, WPARAM(0), LPARAM(0)) }.0;
+    (i >= 0).then_some(i as usize)
+}
+
+/// Choose line `i` of list box `id` (no notification is sent).
+pub fn list_select(h: HWND, id: u16, i: usize) {
+    use windows::Win32::UI::WindowsAndMessaging::LB_SETCURSEL;
+    // SAFETY: LB_SETCURSEL takes the index in wParam.
+    unsafe { SendDlgItemMessageW(h, i32::from(id), LB_SETCURSEL, WPARAM(i), LPARAM(0)) };
 }
 
 /// Tick or clear check box / radio button `id`.
@@ -785,11 +937,5 @@ pub fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> bool {
     std::thread::Builder::new().name(name.to_string()).spawn(f).is_ok()
 }
 
-/// `m:ss`, or `h:mm:ss` past an hour.
-pub fn clock(secs: u64) -> String {
-    if secs >= 3600 {
-        format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
-    } else {
-        format!("{}:{:02}", secs / 60, secs % 60)
-    }
-}
+/// `m:ss`, or `h:mm:ss` past an hour (the rule is in `screen_rules`, where the host tests check it).
+pub use crate::screen_rules::clock;

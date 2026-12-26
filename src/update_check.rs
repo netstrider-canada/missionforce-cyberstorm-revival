@@ -1,4 +1,4 @@
-//! Revival's own updates (design leg 12): the player's choice to check for new versions, the
+//! Revival's own updates: the player's choice to check for new versions, the
 //! check itself, and replacing the running program with a newer one.
 //!
 //! - [`Choice`] is `%LOCALAPPDATA%\CyberStormRevival\update.toml`. The check is **off until the
@@ -25,7 +25,7 @@ use std::time::Duration;
 pub const FILE_NAME: &str = "update.toml";
 /// The repository's path on github.com.
 pub const REPO: &str = "/netstrider-canada/missionforce-cyberstorm-revival";
-/// The address that redirects to the newest release (design leg 12, fact 1).
+/// The address that redirects to the newest release.
 pub const LATEST_URL: &str = "https://github.com/netstrider-canada/missionforce-cyberstorm-revival/releases/latest";
 /// Revival's file name, as the release ships it.
 pub const EXE_NAME: &str = "CyberStormRevival.exe";
@@ -45,7 +45,7 @@ pub const EXE_CAP: u64 = 64 * 1024 * 1024;
 pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 3600);
 /// The new copy's first argument after a swap, followed by the old file's path.
 pub const UPDATED_FROM: &str = "--updated-from";
-/// The lane test's hook (design D14): offer the release in this folder instead of GitHub's.
+/// The lane test's hook: offer the release in this folder instead of GitHub's.
 pub const UPDATE_FROM: &str = "--update-from";
 /// The longest a download of the new version may take.
 pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
@@ -225,7 +225,7 @@ pub fn parse_sums(text: &str, name: &str) -> Option<String> {
 pub enum Source {
     /// The GitHub release of this version.
     GitHub(Version),
-    /// A folder holding `CyberStormRevival.exe` and `SHA256SUMS` (the lane test's hook, D14).
+    /// A folder holding `CyberStormRevival.exe` and `SHA256SUMS` (the lane test's hook).
     Folder(PathBuf),
 }
 
@@ -355,8 +355,8 @@ pub fn delete_old(old: &Path, wait: Duration) -> bool {
     }
 }
 
-/// The reason an update failed, in the player's words, for the message box (design leg 12,
-/// section 11).
+/// The reason an update failed, in the player's words, for the message box: one
+/// clause for each kind of [`Failure`].
 pub fn reason(f: &Failure) -> String {
     match f {
         Failure::NoNetwork => "no internet connection was found".into(),

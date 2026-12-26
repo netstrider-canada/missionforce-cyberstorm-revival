@@ -23,21 +23,9 @@ impl Drop for Banner {
     }
 }
 
-/// The source rectangle (x, y, w, h) of a `sw` x `sh` picture that has the shape of a `dw` x
-/// `dh` control: the full height or width, centred, so nothing is squashed.
-pub fn crop(sw: i32, sh: i32, dw: i32, dh: i32) -> (i32, i32, i32, i32) {
-    if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
-        return (0, 0, sw.max(0), sh.max(0));
-    }
-    // Compare sw/sh with dw/dh without floating point: sw*dh against dw*sh.
-    if i64::from(sw) * i64::from(dh) > i64::from(dw) * i64::from(sh) {
-        let w = ((i64::from(sh) * i64::from(dw)) / i64::from(dh)) as i32;
-        ((sw - w) / 2, 0, w, sh)
-    } else {
-        let hh = ((i64::from(sw) * i64::from(dh)) / i64::from(dw)) as i32;
-        (0, (sh - hh) / 2, sw, hh)
-    }
-}
+/// The part of the picture that has the control's shape: the pure rule lives in
+/// [`crate::screen_rules::crop`], where the host tests check it.
+pub use crate::screen_rules::crop;
 
 /// Show bitmap resource `res` in static control `id` of dialog `h`, cropped and scaled to the
 /// control. `None` (and an empty control) when anything fails: the banner is decoration.
@@ -84,20 +72,4 @@ pub fn show(h: HWND, id: u16, res: u16) -> Option<Banner> {
     // SAFETY: STM_SETIMAGE takes the image type in wParam and the bitmap in lParam.
     unsafe { SendMessageW(ctl, STM_SETIMAGE, Some(WPARAM(IMAGE_BITMAP.0 as usize)), Some(LPARAM(out.0.0 as isize))) };
     Some(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::crop;
-
-    #[test]
-    fn crop_keeps_the_shape_of_the_control() {
-        // A wider picture than the control: full height, centred.
-        assert_eq!(crop(1400, 200, 490, 70), (0, 0, 1400, 200));
-        assert_eq!(crop(1400, 200, 490, 140), (350, 0, 700, 200));
-        // A taller one: full width, centred.
-        assert_eq!(crop(1400, 200, 980, 70), (0, 50, 1400, 100));
-        // Nonsense sizes do not divide by zero.
-        assert_eq!(crop(1400, 200, 0, 70), (0, 0, 1400, 200));
-    }
 }

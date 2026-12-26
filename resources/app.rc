@@ -1,4 +1,4 @@
-/* The launcher's resources: icon, manifest and the five dialog templates (contracts.md, ui).
+/* The launcher's resources: icon, manifest and the dialog templates (contracts.md, ui).
    Compiled by build.rs with windres, run inside resources/ so these relative names resolve. */
 #include <windows.h>
 #include "ids.h"

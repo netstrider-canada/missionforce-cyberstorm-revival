@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # save-test.sh - prove saving and loading through the game's own file windows end to end under
-# Wine (design leg 15, tests T15a to T15d), with no person at the keyboard.
+# Wine (tests T15a to T15d), with no person at the keyboard.
 #
 # Usage: DISPLAY=:96 tools/save-test.sh                         the disc (1.00)
 #        DISPLAY=:96 SAVE_UPDATE=1 tools/save-test.sh           Sierra's 1.1 update (downloads it)
@@ -20,7 +20,7 @@
 #   starts a career (Single Player > Start Career > Normal, Enter past the briefings) to reach the
 #   Herc Base, then Game > Save Game, a full path typed in Save As and Enter, then Game > Load
 #   Game, the same path in Open and Enter, which shows the game's "Game loaded successfully" box.
-# Checks (each prints ok or FAIL; screenshots in $SHOTS, default /tmp/revival-save-test):
+# Checks (each prints ok or FAIL; screenshots in $SHOTS, default $REVIVAL_RUN_DIR/save-shots):
 #   0. T15a on the lane: the installed CWARSDLL.DLL is the pinned build for the edition (D1 + D2).
 #   1. T15d: the real DLL. Save writes the .cbs file, the game keeps running, and Load opens it.
 #   2. T15b: the lookup forced to fail, with D2. The same: Save writes the file, the game keeps
@@ -32,10 +32,12 @@
 #      if it does: that proves check 2 exercised the real fault.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
 # Never edit this script while a run is executing it: bash reads a script as it goes.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 LANE_NAME=save
-SOURCE=disc; [ "${SAVE_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${SAVE_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$SAVE_GOG; }
-SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-save-test}
+SAVE_GOG=${SAVE_GOG:-${CYBERSTORM_GOG:-}}; SOURCE=disc; [ "${SAVE_UPDATE:-0}" = 1 ] && SOURCE=update; [ -n "${SAVE_GOG:-}" ] && { SOURCE=gog; GOG_SRC=$SAVE_GOG; }
 # Install, the base, menus, shots, crash detection and the forced DLLs: tools/lane-lib.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/lane-lib.sh"
 # variant NAME CBS EXPECT: play with the DLL now in place, reach the base and save to CBS (a name

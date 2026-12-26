@@ -1,7 +1,7 @@
 /*
- * csfit_core.c - the pure arithmetic and the two renderers of CSFIT.DLL (design leg 14, D2), with
- * the battle bar's continuation (design leg 18, D2 to D4) and the tall battle's left column end
- * (design leg 18, D7).
+ * csfit_core.c - the pure arithmetic and the two renderers of CSFIT.DLL, with
+ * the battle bar's continuation on a wide buffer and the tall battle's left column end on a
+ * tall one.
  * See csfit_core.h for each function's contract. No Windows header and no C library call: the
  * file builds into the 32-bit DLL and into the host unit test alike.
  *
@@ -127,7 +127,7 @@ uint32_t core_col_expect = CORE_COL_PIECE_FNV;
 #endif
 
 #ifndef CSFIT_COL_OFF
-/* Row r of the column holds a pixel of the end piece at column x (D7). */
+/* Row r of the column holds a pixel of the end piece at column x. */
 static int col_in_piece(int32_t x, int32_t r)
 {
     return r >= CORE_COL_TOP && r < CORE_COL_END && x >= 0 && x < CORE_COL_W
@@ -299,11 +299,11 @@ int core_render_nearest(const uint8_t *src, int32_t stride, int32_t bw, int32_t 
         {
             const uint8_t *s = src + (int64_t)row * stride;
             int32_t col = col0, rem = rem0;
-            /* Only a bar row of a buffer wider than the bar takes columns through core_bar_src
-             * (leg 18 D3); every other row is the plain loop, byte for byte as before. */
+            /* Only a bar row of a buffer wider than the bar takes columns through
+             * core_bar_src; every other row is the plain loop, byte for byte as before. */
             int bar = bw > CORE_BAR_END && row >= bh - CORE_BAR_ROWS;
             if (col_on && row >= CORE_COL_TOP) {
-                /* The left column's end rows of a tall frame (leg 18 D7): its pixels through
+                /* The left column's end rows of a tall frame: its pixels through
                  * col_index, the rest of the row as above. */
                 for (X = X0; X < X1; X++) {
                     d[X] = pal[col < CORE_COL_W ? col_index(src, stride, bh, col, row)
@@ -344,8 +344,8 @@ static int64_t centre16(int32_t i, int32_t b, int32_t d)
 /* Horizontally blend source row `row` of a bw x bh buffer into three channel lines (0..65280
  * each) for n columns, using each column's left source pixel `xs` and weight `xf` (both indexed
  * from the first column). On a bar row of a buffer wider than the bar, each of the two neighbours
- * is sampled through core_bar_src (leg 18 D3); with col_on (core_col_active held for the frame),
- * a left-column neighbour from row CORE_COL_TOP down is sampled through col_index (leg 18 D7);
+ * is sampled through core_bar_src; with col_on (core_col_active held for the frame),
+ * a left-column neighbour from row CORE_COL_TOP down is sampled through col_index;
  * every other row is sampled as before. */
 static void blend_row(const uint8_t *src, int32_t stride, int32_t row, int32_t bw, int32_t bh,
                       const uint32_t pal[256], const uint16_t *xs, const uint16_t *xf,

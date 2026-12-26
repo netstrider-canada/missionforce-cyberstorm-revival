@@ -1,6 +1,6 @@
 //! The C file lists `build.rs` compiles match the vendored folders, so a file added or removed by
-//! a later libxmp-lite is noticed here rather than as a link error in a music build (design
-//! leg 9, section 4). `build.rs` is read as text: a build script cannot be imported.
+//! a later libxmp-lite is noticed here rather than as a link error in a music build.
+//! `build.rs` is read as text: a build script cannot be imported.
 
 use std::path::Path;
 

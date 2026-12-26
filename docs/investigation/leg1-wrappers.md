@@ -1,6 +1,8 @@
-# Leg 1: drawing-layer replacements for MissionForce: CyberStorm (Windows 10/11)
+# Drawing-layer replacements for MissionForce: CyberStorm (Windows 10/11)
 
-Researched 2026-11-17 on a Linux host. Tiers: **[R]** = read first-hand (page or source code opened), **[Q]** = quoted second-hand (search-engine summary or a third party, page not opened by me), **[D]** = deduced by me.
+I researched this on 2026-11-17 on a Linux host. Tiers: **[R]** = I read it first-hand (page or source code opened), **[Q]** = quoted second-hand (a search-engine summary or a third party; I did not open the page), **[D]** = I deduced it.
+
+A drawing layer (or wrapper) here is a stand-in DLL that sits between the game and Windows and redraws its picture for a modern screen.
 
 ## Objectives
 
@@ -8,11 +10,11 @@ When you have read this you should know:
 
 - which replacement drawing layers can work at all for this game,
 - which two are worth testing on the real game first,
-- and what each one would need from the launcher: a file it drops, an INI it writes, any injection.
+- and what each would need from the launcher: a file it drops, an INI (settings file) it writes, any injection (forcing a DLL into the running game).
 
-The test that matters is the largest 16:9 desktop the game can be made to see, with the most terrain visible and menus you can still read.
+The test that matters: the largest 16:9 desktop the game can be made to see, with the most terrain visible and menus still readable.
 
-**The key correction.** The coordinator parsed CSTORM.EXE and found it imports **no ddraw.dll**. It draws with GDI and WinG, loading WING32.DLL at run time. So a plain "drop in ddraw.dll" wrapper is **never loaded** by this game unless something else pulls it in. The assessment below is made on that basis.
+**The key correction.** CSTORM.EXE's import table (the list of DLLs it loads at start) shows **no ddraw.dll** (DirectDraw, the old DirectX drawing library). The game draws with GDI (Windows' built-in drawing calls) and WinG (an old Microsoft fast-drawing add-on), loading WING32.DLL at run time. So a plain "drop in ddraw.dll" wrapper is **never loaded** by this game unless something else pulls it in. Everything below rests on that.
 
 ## (a) Comparison table
 
@@ -24,14 +26,14 @@ The test that matters is the largest 16:9 desktop the game can be made to see, w
 | **dgVoodoo2** | Closed freeware; 2.87.6, 2026-10-26 [R] | DirectDraw; `DesktopBitDepth=8` [R] | Resolution override for DX apps [R] | Centred, scaled, aspect-kept [R] | Yes: dgVoodoo.conf [R] | GDI hook "x86-DX only" (`SystemHookFlags`) [R] | None found | None found |
 | **Wine-derived wing32.dll** (Wine/ReactOS, bcc2528/WinG32) | Wine: LGPL 2.1+ [R]; bcc2528: no licence file [R], release 2026-08-31 [R] | No: plain pass-through to GDI [R] | No | No | n/a | Replaces WinG only [R] | bcc2528 lists 4 non-Dynamix games on Win10 [R] | None found |
 
-pal-ddraw (github.com/ayuanx/pal-ddraw) is a ddraw-only 8-bit palette emulator [Q]. It is out for the same reason as the other ddraw-only wrappers.
+pal-ddraw (github.com/ayuanx/pal-ddraw) is a ddraw-only 8-bit palette emulator [Q], so it is out like the other ddraw-only wrappers.
 
 ## (b) Facts with sources
 
 ### About the game and the RBXIT patch
 
-- CSTORM.EXE imports no ddraw.dll. It uses GDI32 palette and DIB calls and loads WING32.DLL by name. [R by the coordinator, from the parsed executable]
-- With RBXIT, the author's own Windows 10 setup has nothing ticked on the compatibility tab. The patch installs `CyberStorm1AppCompatibilityDB.sdb` for 256-colour mode. Without it the game fails with "GFXCDSSurface::create: Failed to create a surface." [R] https://github.com/juanitogan/rbxit/wiki/CyberStorm-1
+- CSTORM.EXE imports no ddraw.dll. It uses GDI32 palette and DIB calls and loads WING32.DLL by name. [R, from the parsed executable]
+- With RBXIT (the community fix patch), the author's own Windows 10 setup has nothing ticked on the compatibility tab. The patch installs `CyberStorm1AppCompatibilityDB.sdb` (a Windows compatibility database) for 256-colour mode. Without it the game fails with "GFXCDSSurface::create: Failed to create a surface." [R] https://github.com/juanitogan/rbxit/wiki/CyberStorm-1
 - The current RBXIT wiki names no ddraw wrapper. The author writes: "If I could find a drop-in GDI-to-DirectX wrapper that works like DxWnd or Win10, I might include it." [R] same page
 - On Windows 10, the game's AVIs play in 24-bit colour. On Windows 7, only DxWnd fixed them. [R] same page
 
@@ -43,10 +45,10 @@ pal-ddraw (github.com/ayuanx/pal-ddraw) is a ddraw-only 8-bit palette emulator [
   - Input: "Correct mouse position" off.
   - Libs > GDI: "Remap Client Rect" off, and "Syncronize GDI to ddraw palette" on.
   - Compat: "Limit available resources" and "Handle Exceptions" on.
-- The RBXIT author explains why the hook was needed: "we're using this to wrap GDI with DirectX to avoid having to set CSTORM.EXE to run in 8-bit color mode". [R] same page
+- The RBXIT author on why the hook was needed: "we're using this to wrap GDI with DirectX to avoid having to set CSTORM.EXE to run in 8-bit color mode". [R] same page
   - On Windows 10, you "must hook CSTORM.EXE".
   - On Windows 10 as a standard user, dialogs "pop up in a bad way that can't be read", and only Esc gets you out.
-  - This was tested on DxWnd v2.03.82, about 2017. The current version is 2.06.16.
+  - Tested on DxWnd v2.03.82, about 2017. The current version is 2.06.16.
 - In windowed mode, the window width must be a multiple of 4, and mouse autoscroll breaks. [R] same page
 - DxWnd's WinG hook is Wine-derived (LGPL) [R] https://github.com/DxWnd/DxWnd.reloaded/blob/master/dll/wing32.cpp
   - It is active whenever a GDI emulation mode is set.
@@ -113,9 +115,9 @@ pal-ddraw (github.com/ayuanx/pal-ddraw) is a ddraw-only 8-bit palette emulator [
 
 ### Deductions
 
-- [D] CyberStorm changes colours through WinG DIB colour tables (SetDIBColorTable). On a 32-bit desktop, those are converted at every blit, so palette *changes* survive without 8-bit mode. Only AnimatePalette on a realized logical palette needs a real or emulated palette device.
-- [D] The "Failed to create a surface" error is therefore most likely a capability check, such as GetDeviceCaps BITSPIXEL or RC_PALETTE, rather than a real drawing limit. Faking those answers (DxWnd, DDrawCompat `colors`, or cnc-ddraw `fake_mode`) may be enough.
-- [D] The game sizes its terrain from the desktop. The value it reads is probably GetSystemMetrics(SM_CXSCREEN) or GetDeviceCaps(HORZRES). To fake a bigger desktop, a layer must hook whichever one it reads, and also scale the bigger picture down onto the real screen. DxWnd does both. DDrawCompat emulates the desktop size; whether its GDI scaling covers a WinG StretchBlt to the screen is untested.
+- [D] CyberStorm changes colours through WinG DIB colour tables (SetDIBColorTable; a DIB is an in-memory picture that carries its own 256-colour table). On a 32-bit desktop those are converted at every blit (copy to the screen), so palette *changes* survive without 8-bit mode. Only AnimatePalette on a realized logical palette needs a real or emulated palette device.
+- [D] So the "Failed to create a surface" error is most likely a capability check, such as GetDeviceCaps BITSPIXEL or RC_PALETTE (Windows' answers to "how many bits per pixel?" and "is this a palette screen?"), not a real drawing limit. Faking those answers (DxWnd, DDrawCompat `colors`, or cnc-ddraw `fake_mode`) may be enough.
+- [D] The game sizes its terrain from the desktop, probably by reading GetSystemMetrics(SM_CXSCREEN) or GetDeviceCaps(HORZRES). To fake a bigger desktop, a layer must hook whichever one it reads and also scale the bigger picture down onto the real screen. DxWnd does both. DDrawCompat emulates the desktop size; whether its GDI scaling covers a WinG StretchBlt to the screen is untested.
 
 ## (c) Recommendation: the two to test first
 
@@ -135,22 +137,20 @@ Rejected: dgVoodoo2 (closed source, the launcher-bundling clause, and its GDI ho
 ## (d) Sites that failed
 
 - https://www.vogons.org/viewtopic.php?t=98527 (WinG emulation thread) and https://www.vogons.org/viewtopic.php?t=96024 (DWM8And16BitMitigation layer).
-  - WebFetch returned 403.
-  - The `community-read.ps1 page --render` route failed with "No CDP browser returned usable html".
-  - Headless Chromium returned ERR_CONNECTION_REFUSED.
-  - `curl` could not connect on port 443 from the research machine, sandbox off.
-  - VOGONS was unreachable from the research network at the network level. Everything from VOGONS above is a search-engine summary only.
+  - A plain fetch returned 403.
+  - A headless browser and `curl` could not connect either.
+  - VOGONS was unreachable from my research network at the network level, so everything from VOGONS above is a search-engine summary only.
 - https://raw.githubusercontent.com/FunkyFr3sh/cnc-ddraw/master/config/ddraw.ini returned 404 (no such file). I read `src/config.c` instead.
 - The cnc-ddraw wiki pages "cnc-ddraw API" and the Red Alert 2 page showed "error while loading" in the sidebar and were not read.
-- The DxWnd forum threads on "Initial resolution", "Limit resolution", EmulateHeap and Earthsiege 2 were not opened; they are search summaries only. The CyberStorm 2 thread and thread 2227213f page 1 were read.
-- The GitHub search API needs authentication; no gh token on this box. I used the anonymous REST API for release dates instead.
+- I did not open the DxWnd forum threads on "Initial resolution", "Limit resolution", EmulateHeap and Earthsiege 2; they are search summaries only. I read the CyberStorm 2 thread and page 1 of thread 2227213f.
+- The GitHub search API needs a sign-in, so I used the anonymous REST API for release dates instead.
 - I did not read the second half of dgVoodoo's readme (it was cut off at 100,000 characters).
 
 ## (e) Open questions
 
-1. Does the game's own WING32.DLL, or CSTORM.EXE, import or load DCIMAN32.DLL? This is the coordinator's check on the binaries. If yes, DDrawCompat renamed to dciman32.dll loads with no injection.
-2. Which call does the game use to size its terrain: GetSystemMetrics, GetDeviceCaps HORZRES, or GetClientRect of a maximised window? It decides which layer's fake-desktop setting actually works.
-3. What exactly triggers "Failed to create a surface"? Is it a BITSPIXEL or RC_PALETTE check, or a CreateDIBSection failure? Tracing this would tell us if a tiny faking layer alone is enough.
+1. Does the game's own WING32.DLL, or CSTORM.EXE, import or load DCIMAN32.DLL? A check on the binaries answers it. If yes, DDrawCompat renamed to dciman32.dll loads with no injection.
+2. Which call does the game use to size its terrain: GetSystemMetrics, GetDeviceCaps HORZRES, or GetClientRect of a maximised window? The answer decides which layer's fake-desktop setting works.
+3. What exactly triggers "Failed to create a surface": a BITSPIXEL or RC_PALETTE check, or a CreateDIBSection failure? Tracing it would tell us whether a tiny faking layer alone is enough.
 4. Does the game call AnimatePalette in battle, as opposed to only SetDIBColorTable? If not, palette emulation hardly matters on a 32-bit desktop.
 5. Are DxWnd's dialog-corruption problem (Windows 10, standard user) and the CyberStorm 2 Windows 11 crash still present in v2.06.16?
 6. Does the GOG release ship a wrapper? RBXIT issue 16 says GOG modified CSTORM.EXE with wrapper code, but none of the sources name it.

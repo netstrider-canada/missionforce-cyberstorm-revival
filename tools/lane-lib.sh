@@ -1,5 +1,5 @@
 # lane-lib.sh - shared steps for the lane tests that drive the installed game through its own
-# menus under Wine (design leg 16.1): install one edition with Revival, start a career to reach the
+# menus under Wine: install one edition with Revival, start a career to reach the
 # Herc Base, open a menu-bar item, wait for a window, take a screenshot, see a crash, swap a forced
 # copy of CWARSDLL.DLL in and put the real one back, and clean up.
 #
@@ -7,7 +7,8 @@
 #   LANE_NAME   short name, used in screenshot file names ("$SHOTS/$LANE_NAME-<name>.png")
 #   SOURCE      disc | update | gog
 #   GOG_SRC     the GOG folder when SOURCE=gog
-#   SHOTS       the screenshot folder (default ${TMPDIR:-/tmp}/revival-$LANE_NAME-test)
+#   SHOTS       the screenshot folder (default $REVIVAL_RUN_DIR/$LANE_NAME-shots: this run's own
+#               folder, see tools/game-dir.sh, so two lanes side by side never share one)
 # then call lane_preflight, lane_install, and the steps below. Used by tools/save-test.sh and
 # tools/dialogs-test.sh. The caller keeps `set -euo pipefail`.
 #
@@ -16,12 +17,18 @@
 # $DISPLAY (Xvfb plus openbox), xdotool, xwininfo, ImageMagick's import, Python with Pillow, and a
 # built launcher (LAUNCHER picks another build).
 #
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
+#
 # Screen positions (measured at 1920 x 1080 under openbox, 2026-11-27, every edition): the game's
 # menu bar items sit at these x offsets from the window's left edge, y 9 from its top; a menu's
 # items are 17 px apart starting 30 px below the window's top.
 
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+export WINEDEBUG=${WINEDEBUG:--all}
 : "${DISPLAY:?set DISPLAY to a virtual screen with a window manager, e.g. DISPLAY=:96}"
 : "${LANE_NAME:?set LANE_NAME before sourcing lane-lib.sh}"
 EXE=${LAUNCHER:-$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe}
@@ -29,7 +36,8 @@ C="$WINEPREFIX/drive_c"; U="$C/users/$USER"; DATA="$U/AppData/Local/CyberStormRe
 G="$C/Games/CyberStorm"; TOML="$G/launcher.toml"; GOGDIR="$C/GOG Games/MissionForce CyberStorm"
 DLL="$G/game/CWARSDLL.DLL"
 WELCOME="MissionForce: CyberStorm Revival [0-9]+\\.[0-9]+\\.[0-9]+"; INSTALL="Install CyberStorm"
-SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-$LANE_NAME-test}
+revival_run_dir
+SHOTS=${SHOTS:-$REVIVAL_RUN_DIR/$LANE_NAME-shots}
 M="python3 -I $CRATE/tools/fit-measure.py"
 SOURCE=${SOURCE:-disc}
 # The patched DLL each edition must install (tests/install_pure.rs, recorded 2026-11-27).
@@ -171,7 +179,7 @@ to_base() {
 # start_game: restart Revival, press Play and wait for the main menu (about a minute with the movie).
 start_game() { restart; play; pause 55; }
 
-# --- the forced fault in a copy of CWARSDLL.DLL (leg 15) -------------------------------------
+# --- the forced fault in a copy of CWARSDLL.DLL ----------------------------------------------
 # dll_forced_d2 OUT: a copy of the real DLL with the common-dialog hook's lookup forced to fail
 #   (10016f25 `mov esi,eax` -> `xor esi,esi`), D2 left in place: the fixed path on modern Windows.
 dll_forced_d2() { cp "$work/real.dll" "$1"; vabytes "$1" "$(at 0x10016f25)" "8b f0" "33 f6"; }

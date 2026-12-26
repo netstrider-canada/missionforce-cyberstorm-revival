@@ -1,5 +1,5 @@
-//! Fit the nine Cybrid picture sets of a `CYBDATA1.RBX` with Revival's own code (design leg 19,
-//! the Cybrid ring pictures), as the install step does, and report what it did: the manual proof
+//! Fit the nine Cybrid picture sets of a `CYBDATA1.RBX` with Revival's own code (the
+//! Cybrid ring pictures), as the install step does, and report what it did: the manual proof
 //! of `picture.rs` against a player's own archive, and the source of the per-edition pins.
 //!
 //! Usage: `fit_pictures <CYBDATA1.RBX> [<output>]`. Reads the archive (never writes it), checks

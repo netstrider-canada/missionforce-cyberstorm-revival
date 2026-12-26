@@ -9,24 +9,29 @@
 #
 # Usage: tools/audio-oracle.sh [pristine-dir] [oracle-dir]
 #   pristine-dir  folder holding the CD's CYBDATA2/3/4.RBX
-#                 (default $HOME/games/cyberstorm/cd-pristine/CSTORM)
+#                 (default $CYBERSTORM_GAME_DIR/cd-pristine/CSTORM)
 #   oracle-dir    folder holding the patched CYBDATA2/3/4.RBX and oracle.sha256
-#                 (default $HOME/games/cyberstorm/oracle)
+#                 (default $CYBERSTORM_GAME_DIR/oracle)
 # Exit status: 0 when all three match, 1 when any differs, 2 on a usage or build problem.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 
-pristine="${1:-$HOME/games/cyberstorm/cd-pristine/CSTORM}"
-oracle="${2:-$HOME/games/cyberstorm/oracle}"
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+pristine="${1:-$GAME_CSTORM}"
+oracle="${2:-$GAME_ORACLE}"
 crate="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
 
 [ -f "$oracle/oracle.sha256" ] || { echo "no oracle.sha256 in $oracle" >&2; exit 2; }
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-# The example needs only the standard library, so it is compiled with rustc directly: that
-# keeps the check independent of the crate's Windows-only dependencies.
-bin="$out/fix_audio"
-rustc --edition 2024 -C opt-level=3 -o "$bin" "$crate/examples/fix_audio.rs" || exit 2
+# The example uses the crate's own archive readers (rbx, wax), so it is built by cargo as a host
+# example, as tools/patch-oracle.sh builds patch_exe (a plain rustc of the file cannot find the crate).
+(cd "$crate" && cargo build --quiet --release --example fix_audio) || exit 2
+bin="$crate/target/release/examples/fix_audio"
 fail=0
 for name in CYBDATA2.RBX CYBDATA3.RBX CYBDATA4.RBX; do
     "$bin" --roundtrip "$pristine/$name" || fail=1

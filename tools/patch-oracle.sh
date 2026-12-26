@@ -2,16 +2,21 @@
 # patch-oracle.sh - apply the launcher's executable and DLL fixes to copies of the pristine
 # game files (kept OUTSIDE the repo) and show, for a human reader, exactly what changed:
 # the hashes, the differing-byte runs per file, and objdump listings of sites A, B and C and
-# of the caves (design leg 14: the caves call CSFIT.DLL through the added .lnci imports). Run on
+# of the caves (the caves call CSFIT.DLL through the added .lnci imports). Run on
 # Linux after `cargo test` passes.
 #
 # Usage: tools/patch-oracle.sh [pristine CSTORM dir] [out dir]
-# Defaults: $HOME/games/cyberstorm/cd-pristine/CSTORM and $HOME/games/cyberstorm/patched
+# Defaults: $CYBERSTORM_GAME_DIR/cd-pristine/CSTORM and $CYBERSTORM_GAME_DIR/patched
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 here=$(cd "$(dirname "$0")/.." && pwd)
-src=${1:-$HOME/games/cyberstorm/cd-pristine/CSTORM}
-out=${2:-$HOME/games/cyberstorm/patched}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+src=${1:-$GAME_CSTORM}
+out=${2:-$GAME_PATCHED}
 mkdir -p "$out"
 cd "$here"
 cargo build --release --example patch_exe 2>&1 | grep -E "^(error|warning)" || true

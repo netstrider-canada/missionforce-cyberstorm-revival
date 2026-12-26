@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# credits-test.sh - prove the Credits screen (design leg 10, section 10) end to end under Wine,
+# credits-test.sh - prove the Credits screen end to end under Wine,
 # with no person at the keyboard: it opens from Welcome, closes every way it should and returns
 # to Welcome, starts with Close focused, and leaves the launcher's music alone.
 #
@@ -16,17 +16,27 @@
 #   4. Tab twice (the link, then the text box) and Enter: the box hands Enter to Close.
 #   4b. Tab to the project link and Enter: Wine's browser is asked for exactly the project page,
 #      and Credits stays open; Welcome's Project page button (Alt+A) opens the same page.
-#   4c. Welcome's Game manual button (Alt+G) opens exactly the manual's page (design leg 13).
+#   4c. Welcome's Game manual button (Alt+G): with a build carrying the offline help (the
+#      built-in manual is the default), it writes the bundled copy into Revival's data
+#      folder, starts the help opener there (the log says so) and asks the browser for nothing;
+#      with a build without it, it opens exactly the manual's web page.
 #   4d. A web address inside the text is a link: a click on the first one (the project page, found
 #      on screen by its link colour) opens exactly that page; a click on plain text opens nothing.
 #   5. With a music build and a sound device: no music line is logged while Credits is open, and
 #      sound keeps reaching the device (Credits is not Play, so nothing stops).
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+revival_run_dir   # this run's own folder for the Wine logs (tools/game-dir.sh)
+export WINEDEBUG=${WINEDEBUG:--all}
 : "${DISPLAY:?set DISPLAY to a virtual screen with a window manager, e.g. DISPLAY=:96}"
-EXE="$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe"
+# The build under test: LAUNCHER, as tools/wine-lane.sh (which starts it) reads it.
+EXE=${LAUNCHER:-$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe}
 C="$WINEPREFIX/drive_c"; U="$C/users/$USER"; DATA="$U/AppData/Local/CyberStormRevival"
 WELCOME="MissionForce: CyberStorm Revival [0-9]+\\.[0-9]+\\.[0-9]+"; CREDITS="Credits and licences"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -123,8 +133,18 @@ echo "== 4c. the game manual"
 manual=$(grep -o 'MANUAL_URL: &str = "[^"]*"' "$CRATE/src/credits.rs" | cut -d'"' -f2)
 : > "$work/opened.txt"
 keys "$WELCOME" alt+g; pause 3
-[ -n "$manual" ] && [ "$(cat "$work/opened.txt" 2>/dev/null)" = "$manual" ] && ok "Game manual on Welcome opens $manual" \
-  || bad "Game manual opened: $(cat "$work/opened.txt" 2>/dev/null) (expected $manual)"
+# A build carrying the offline help holds the opener's version text (as tools/remove-test.sh reads it).
+if python3 -I -c 'import sys; sys.exit("CyberStorm Revival help opener".encode("utf-16-le") not in open(sys.argv[1],"rb").read())' "$EXE"; then
+  wait_for 20 test -s "$DATA/manual/METALSTO.chm" && ok "Game manual wrote the bundled copy into Revival's data folder" \
+    || bad "Game manual wrote no bundled copy (no manual\\METALSTO.chm in Revival's data folder)"
+  log | tail -n +"$((marks + 1))" | grep -q -F 'Game manual: the manual opener started at Contents' \
+    && ok "the log says the manual opener started at Contents" || bad "no 'Game manual: the manual opener started' line in the log"
+  [ ! -s "$work/opened.txt" ] && ok "the browser was asked for nothing (the built-in manual is the default)" \
+    || bad "Game manual also opened in the browser: $(cat "$work/opened.txt")"
+else
+  [ -n "$manual" ] && [ "$(cat "$work/opened.txt" 2>/dev/null)" = "$manual" ] && ok "Game manual on Welcome opens $manual" \
+    || bad "Game manual opened: $(cat "$work/opened.txt" 2>/dev/null) (expected $manual)"
+fi
 [ "$manual" != "$url" ] && ok "the manual and the project page are different addresses" || bad "the manual address is the project page"
 echo "== 4d. web addresses inside the text are links"
 keys "$WELCOME" alt+c; wait_for 20 has "$CREDITS" || true; pause 1
@@ -155,8 +175,8 @@ else
   xdotool mousemove --window "$cw" "$lx" "$ly" click 1; pause 3
   [ -n "$url" ] && [ "$(cat "$work/opened.txt" 2>/dev/null)" = "$url" ] && ok "a click on the address in the text opens $url" \
     || { bad "the address in the text opened: $(cat "$work/opened.txt" 2>/dev/null) (expected $url)"
-         cp "$work/credits.png" "${TMPDIR:-/tmp}/credits-test-link-click.png" 2>/dev/null \
-           && echo "        the window before the click: ${TMPDIR:-/tmp}/credits-test-link-click.png"; }
+         cp "$work/credits.png" "$REVIVAL_RUN_DIR/credits-test-link-click.png" 2>/dev/null \
+           && echo "        the window before the click: $REVIVAL_RUN_DIR/credits-test-link-click.png"; }
 fi
 has "$CREDITS" && ok "Credits stayed open" || bad "the click closed Credits"
 keys "$CREDITS" Escape; wait_for 10 at_welcome || true

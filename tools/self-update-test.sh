@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# self-update-test.sh - prove Revival's own update (design leg 12, section 12) end to end under
+# self-update-test.sh - prove Revival's own update end to end under
 # Wine, with no person at the keyboard: the version check is off until the player turns it on,
 # then runs; an update from a release folder is checked against its hash list, put in place, and
 # started; the new copy deletes the old file and rebuilds a game folder an older Revival built; a
@@ -13,7 +13,7 @@
 #   existing Revival install, its data folder or C:\Games in the prefix.
 #   Revival runs from the lane's own copy (wine-lane.sh's launcher folder), never from the build
 #   output, so the update replaces only that copy.
-# The release folder: the update hook (--update-from, design D14) reads CyberStormRevival.exe,
+# The release folder: the update hook (--update-from) reads CyberStormRevival.exe,
 # SHA256SUMS and VERSION from a folder instead of GitHub; every check a real update makes still
 # runs. The "new version" is this build with 64 marker bytes appended, so its fingerprint differs
 # and the swap can be seen, while it still runs.
@@ -35,16 +35,22 @@
 #      could not write to, and nothing was renamed.
 #   6. Uninstall: update.toml is gone.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+export WINEDEBUG=${WINEDEBUG:--all}
 : "${DISPLAY:?set DISPLAY to a virtual screen with a window manager, e.g. DISPLAY=:96}"
 EXE="$CRATE/target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe"
 C="$WINEPREFIX/drive_c"; U="$C/users/$USER"; DATA="$U/AppData/Local/CyberStormRevival"
 G="$C/Games/CyberStorm"; TOML="$G/launcher.toml"; RECORD="$DATA/install.toml"; CHOICE="$DATA/update.toml"
 RUN="$WINEPREFIX/../launcher"
 WELCOME="MissionForce: CyberStorm Revival [0-9]+\\.[0-9]+\\.[0-9]+"; INSTALL="Install CyberStorm"; SETTINGS="Game settings"
-SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-self-update-test}
+revival_run_dir
+SHOTS=${SHOTS:-$REVIVAL_RUN_DIR/self-update-shots}
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' "$CRATE/Cargo.toml" | head -1)
 work=$(mktemp -d); trap 'chmod -R u+w "$RUN" 2>/dev/null || true; rm -rf "$work"' EXIT
 fail=0
@@ -78,7 +84,7 @@ sha() { sha256sum "$1" | cut -c1-64; }
 # Wine sees the Linux file system as drive Z:.
 z() { echo "Z:$(readlink -f "$1" | tr / '\\')"; }
 # Start Revival from the lane's copy with arguments, as wine-lane.sh start does without them.
-start_with() { (cd "$RUN" && setsid nohup wine CyberStormRevival.exe "$@" >/tmp/wine-lane.log 2>&1 &); }
+start_with() { (cd "$RUN" && setsid nohup wine CyberStormRevival.exe "$@" >"$REVIVAL_RUN_DIR/wine-lane.log" 2>&1 &); }
 # A release folder for version $2 holding program $1, with a hash list whose fingerprint is $3
 # (the program's own when empty).
 release() {

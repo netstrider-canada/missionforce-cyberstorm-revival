@@ -5,7 +5,8 @@
 # "GFXCDSSurface::create: Failed to create a surface", so a pass here means something).
 #
 # Usage:
-#   tools/wine-lane.sh setup <disc-copy-dir>   make the prefix, the disc image and drive D:
+#   tools/wine-lane.sh setup [disc-copy-dir]   make the prefix, the disc image and drive D: (default
+#                                              disc copy: $CYBERSTORM_GAME_DIR/cd-pristine)
 #   tools/wine-lane.sh start                   start the virtual screen and the launcher
 #   tools/wine-lane.sh game [exe]              start the installed game directly (no launcher); with
 #                                              an exe (e.g. examples/patch_exe output), copy it over
@@ -42,13 +43,15 @@
 # Screenshots for a UI review of Install's last page, Welcome with an offer and Settings at one
 # display scale (run at 96 and 144): tools/review-shots.sh.
 # Never edit a lane test while a full run is executing it: bash reads a script as it goes.
-# Drive it with xdotool on DISPLAY=:99 (windows have no title bars: there is no window manager).
+# Drive it with xdotool on $DISPLAY (default :99), with openbox running there: the lanes need a window manager.
 #
-# Environment (defaults): WINEPREFIX=$HOME/games/cyberstorm/wineprefix, SHOTS=$HOME/games/cyberstorm/shots,
+# Environment (defaults): CYBERSTORM_GAME_DIR=$HOME/games/cyberstorm, WINEPREFIX=$CYBERSTORM_GAME_DIR/wineprefix,
+# SHOTS=$CYBERSTORM_GAME_DIR/shots, REVIVAL_RUN_DIR=a new folder from mktemp (the Wine logs
+# wine-lane.log and wine-lane-game.log go there; a lane passes its own, see tools/game-dir.sh),
 # LAUNCHER=target/x86_64-pc-windows-gnu/release/CyberStormRevival.exe, DISPLAY=:99,
 # SCREEN=1920x1080x24 (the virtual screen's size when this script starts it; use another DISPLAY,
 # e.g. DISPLAY=:98 SCREEN=3840x2160x24, for a second size), GAME=the launcher's default install.
-# Needs: wine, wine32:i386, wine64, xvfb, xdotool, imagemagick, xorriso.
+# Needs: wine, wine32:i386, wine64, xvfb, openbox, xdotool, imagemagick, xorriso, python3.
 #
 # Traps found setting it up (2026-11-17, Wine 9.0):
 # - Marking a drive "cdrom" in HKLM\Software\Wine\Drives is ignored; a drive is a CD only when it
@@ -60,7 +63,7 @@
 # - Extra drive letters: E: (and others Wine's mount manager owns, e.g. e:: -> /dev/sr0) are
 #   deleted at the next wineserver start; M: survives. Start a game on it with
 #   `wine start /d 'M:\' 'M:\CSTORM.exe'` (`cmd /c "m: & ..."` does not see the new drive).
-# - A disk-space control without a real small disk (2026-11-17, leg 5 P6): mount a tmpfs
+# - A disk-space control without a real small disk (2026-11-17, for patch P6): mount a tmpfs
 #   (sudo mount -t tmpfs -o size=<bytes>,uid=$(id -u) x <dir>; tmpfs uses memory only for what is
 #   written), copy the game onto it, link it as M:. Size it so the free space is under 30 MB (the
 #   game must warn) or exactly 4 GiB + 10 MiB (the unfixed 32-bit sum wraps to 10 MiB and warns
@@ -110,17 +113,23 @@
 #   click opens, point Wine's browser at a recording script:
 #   `wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d /path/record.sh /f`, where the
 #   script appends "$@" to a file; delete the value afterwards (2026-11-19).
-# - Starting the lane with another HOME (for an .asoundrc) without exporting WINEPREFIX first makes
+# - Starting the lane with another HOME (for an .asoundrc) without exporting WINEPREFIX (or
+#   CYBERSTORM_GAME_DIR, which tools/game-dir.sh exports for every lane that sources it) first makes
 #   this script default to $HOME/games/cyberstorm/wineprefix under THAT home: a second, fresh Wine
 #   setup (1.3 GB) whose Revival `wineserver -k` never stops, and which the lane tests' "Revival
 #   still running" checks then see. Always `export WINEPREFIX=...` before `HOME=... start`
 #   (2026-11-19).
 # - In a `set -o pipefail` script, `... | grep -q` fails the whole pipe when grep stops reading
 #   early (the writer gets SIGPIPE): count with python or `grep -c` instead.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export WINEPREFIX=${WINEPREFIX:-$HOME/games/cyberstorm/wineprefix} WINEDEBUG=${WINEDEBUG:--all} DISPLAY=${DISPLAY:-:99}
-SHOTS=${SHOTS:-$HOME/games/cyberstorm/shots}
+# shellcheck source=game-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/game-dir.sh"
+export WINEDEBUG=${WINEDEBUG:--all} DISPLAY=${DISPLAY:-:99}
+SHOTS=${SHOTS:-$GAME_SHOTS}
 SCREEN=${SCREEN:-1920x1080x24}
 GAME=${GAME:-$WINEPREFIX/drive_c/users/$USER/AppData/Local/CyberStorm/game}
 # Start the virtual screen on $DISPLAY unless one is already serving it.
@@ -133,7 +142,10 @@ RUN="$WINEPREFIX/../launcher"
 
 case "${1:-}" in
   setup)
-    disc=$(cd "${2:?usage: setup <disc-copy-dir>}" && pwd)
+    [ -n "${2:-}" ] || game_copy_ready disc || exit 2
+    # pwd -P: the real folder, so a disc copy reached through a symlink still goes into the image
+    # (xorriso would store the link itself) and D: points at the files.
+    disc=$(cd "${2:-$GAME_DISC}" && pwd -P)
     [ -f "$disc/CSTORM/CSTORM.exe" ] || { echo "no CSTORM/CSTORM.exe in $disc"; exit 2; }
     xvfb
     WINEARCH=win64 timeout 300 wineboot -i >/dev/null 2>&1
@@ -147,8 +159,9 @@ case "${1:-}" in
     ;;
   start)
     xvfb; mkdir -p "$RUN" "$SHOTS"; cp "$LAUNCHER" "$RUN/CyberStormRevival.exe"
-    (cd "$RUN" && setsid nohup wine CyberStormRevival.exe >/tmp/wine-lane.log 2>&1 &)
-    echo "launcher started on $DISPLAY"
+    revival_run_dir
+    (cd "$RUN" && setsid nohup wine CyberStormRevival.exe >"$REVIVAL_RUN_DIR/wine-lane.log" 2>&1 &)
+    echo "launcher started on $DISPLAY (log: $REVIVAL_RUN_DIR/wine-lane.log)"
     ;;
   game)
     [ -f "$GAME/CSTORM.exe" ] || { echo "no installed game in $GAME (run the launcher's install first)"; exit 2; }
@@ -157,8 +170,9 @@ case "${1:-}" in
       cp "$2" "$GAME/CSTORM.exe"
     fi
     xvfb; mkdir -p "$SHOTS"
-    (cd "$GAME" && setsid nohup wine CSTORM.exe >/tmp/wine-lane-game.log 2>&1 &)
-    echo "game started on $DISPLAY ($(sha256sum "$GAME/CSTORM.exe" | cut -c1-12))"
+    revival_run_dir
+    (cd "$GAME" && setsid nohup wine CSTORM.exe >"$REVIVAL_RUN_DIR/wine-lane-game.log" 2>&1 &)
+    echo "game started on $DISPLAY ($(sha256sum "$GAME/CSTORM.exe" | cut -c1-12); log: $REVIVAL_RUN_DIR/wine-lane-game.log)"
     ;;
   shot)
     mkdir -p "$SHOTS"; import -window root "$SHOTS/${2:?name}.png"; echo "$SHOTS/$2.png"

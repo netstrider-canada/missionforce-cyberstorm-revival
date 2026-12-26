@@ -1,4 +1,4 @@
-//! Remove (design leg 6, D6.5): take away everything Revival made, and nothing else.
+//! Remove: take away everything Revival made, and nothing else.
 //!
 //! [`plan`] only reads. It lists, file by file, what Revival made: the disc copy named in
 //! `pristine\manifest.sha256` and Sierra's update layer named in
@@ -26,15 +26,15 @@ use std::path::{Path, PathBuf};
 
 /// Revival's own files in the install folder, besides `pristine\` and `game\`.
 pub const INSTALL_FILES: [&str; 3] = ["audio-fix.sha256", "install.log", "launcher.toml"];
-/// Revival's own outputs in `game\`, besides the music tracks (CSFIT.DLL: design leg 14, D6).
+/// Revival's own outputs in `game\`, besides the music tracks (and CSFIT.DLL).
 pub const GAME_OUTPUTS: [&str; 4] = ["CSTORM.SET", "WINMX.DLL", "WINMX.ini", "CSFIT.DLL"];
-/// Revival's offline help in `game\MANUAL\` (design leg 20): the four files install step 11
-/// writes, and the disc's 16-bit viewer it renamed. The help opener stands at the disc viewer's
-/// name, so on a disc install that name is a disc file anyway; on GOG, which has no `MANUAL`
+/// Revival's offline help in `game\MANUAL\`: the six files install step 11
+/// writes, the topic names it read from the game, and the disc's 16-bit viewer it renamed. The
+/// help opener stands at the disc viewer's name, so on a disc install that name is a disc file anyway; on GOG, which has no `MANUAL`
 /// folder, only this list makes it Revival's. The renamed viewer is deleted with the rest rather
 /// than renamed back: Remove takes the disc's whole `MANUAL` folder away, so the end state is the
 /// same and the plan stays a list of files to delete.
-pub const HELP_OUTPUTS: [&str; 7] = [
+pub const HELP_OUTPUTS: [&str; 8] = [
     "MANUAL\\METALSTO.chm",
     "MANUAL\\MVIEWER2.EXE",
     "MANUAL\\MVIEWER2.EXE.orig",
@@ -42,10 +42,11 @@ pub const HELP_OUTPUTS: [&str; 7] = [
     "MANUAL\\RBXIT-HELP-README.txt",
     "MANUAL\\WebView2Loader.dll",
     "MANUAL\\WebView2-LICENSE.txt",
+    "MANUAL\\help-topics.txt",
 ];
 
-/// The pages Revival unpacked into `pages_dir` for its manual window (leg 20's addendum of
-/// 2026-12-09), as paths relative to `pages_dir`, lower case, `\\`-joined: every file its
+/// The pages Revival unpacked into `pages_dir` for its manual window,
+/// as paths relative to `pages_dir`, lower case, `\\`-joined: every file its
 /// [`crate::helpmap::PAGES_MANIFEST`] lists, and the manifest itself. No manifest: none, so a
 /// folder Revival did not write keeps everything.
 fn page_files(pages_dir: &Path) -> HashSet<String> {
@@ -57,12 +58,12 @@ fn page_files(pages_dir: &Path) -> HashSet<String> {
     }
     out
 }
-/// Revival's files in its data folder, besides the logs: its records, the music choice (leg 9)
-/// and the update choice (leg 12).
+/// Revival's files in its data folder, besides the logs: its records, the music choice
+/// and the update choice.
 pub const DATA_FILES: [&str; 5] =
     ["install.toml", crate::created::FILE_NAME, crate::music::FILE_NAME, crate::update_check::FILE_NAME, "update.toml.tmp"];
-/// Revival's files in its data folder's `downloads\`: Sierra's update (design leg 7, 4.3) and a
-/// release's hash list left by an interrupted update of Revival itself (leg 12).
+/// Revival's files in its data folder's `downloads\`: Sierra's update and a
+/// release's hash list left by an interrupted update of Revival itself.
 pub const DOWNLOAD_FILES: [&str; 4] = ["CSTORM11.EXE", "CSTORM11.EXE.part", "SHA256SUMS", "SHA256SUMS.part"];
 /// Where kept saves go, inside the player's Documents folder.
 pub const SAVES_FOLDER: &str = "CyberStorm saved games";
@@ -231,6 +232,10 @@ fn plan_install(dest: &Path, protected: &[PathBuf], p: &mut RemovePlan) -> Resul
     let game = dest.join(GAME);
     let manual_pages = crate::install::find_ci(&game, "MANUAL").map(|m| m.join(crate::helpmap::PAGES_DIR)).unwrap_or_default();
     let pages = page_files(&manual_pages);
+    // The mod layer's files: the loader, its log and settings, Revival's record,
+    // and the mods that record names. Anything else in game\mods\ is the player's and is kept.
+    let mod_record = fs::read_to_string(game.join(crate::modlayer::MODS_DIR).join(crate::modlayer::RECORD_FILE)).ok();
+    let mod_layer = crate::modlayer::game_outputs(mod_record.as_deref());
     for f in files_under(&game)? {
         let r = rel(&f, &game).unwrap_or_default();
         let lower = r.to_ascii_lowercase();
@@ -244,6 +249,7 @@ fn plan_install(dest: &Path, protected: &[PathBuf], p: &mut RemovePlan) -> Resul
             || game_settings
             || (top_level && GAME_OUTPUTS.iter().any(|o| o.eq_ignore_ascii_case(&r)))
             || HELP_OUTPUTS.iter().any(|o| o.eq_ignore_ascii_case(&r))
+            || mod_layer.iter().any(|o| o.eq_ignore_ascii_case(&r))
             || revival_page
         {
             p.delete.push(f);
@@ -327,7 +333,7 @@ pub fn plan(w: &Where, created: &Created) -> Result<RemovePlan> {
             }
         }
     }
-    // The bundled manual copy the Game manual button made before any install (design leg 22):
+    // The bundled manual copy the Game manual button made before any install:
     // its files by name and the pages its manifest lists.
     let manual = w.data_dir.join(crate::helpmap::BUNDLED_DIR);
     if let Ok(rd) = fs::read_dir(&manual) {
@@ -345,7 +351,7 @@ pub fn plan(w: &Where, created: &Created) -> Result<RemovePlan> {
             p.delete.push(f);
         }
     }
-    // WebView2's user data folder for the manual window (leg 20's addendum): all of it is the
+    // WebView2's user data folder for the manual window: all of it is the
     // browser engine's, made for Revival alone.
     let webview = w.data_dir.join(crate::helpmap::WEBVIEW_DATA_DIR);
     p.delete.extend(files_under(&webview)?);

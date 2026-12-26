@@ -1,12 +1,15 @@
-//! Report a problem (design D9): a zip on the Desktop with what a helper needs, and a GitHub
+//! Report a problem: a zip on the Desktop with what a helper needs, and a GitHub
 //! new-issue page opened in the browser with a short summary already filled in. GitHub cannot
 //! take an attachment by URL, so the player drags the zip into the issue; that is the one
 //! manual step.
 //!
 //! The zip (`report-YYYYMMDD-HHMM.zip`, UTC) holds the newest two launcher logs,
 //! `launcher.toml`, `install.log`, the edition hashes (the pristine manifest and the working
-//! game's patched files), `CSTORM.SET` as hex, and the Windows version and display size. No
-//! game data and no screenshots. Every text file in it has the Windows user name redacted.
+//! game's patched files), `CSTORM.SET` as hex, and the Windows version and display size. When
+//! the game folder has the mod layer, it also holds the loader's `mods.log`, the
+//! mods' `settings.toml` and Revival's record `mods\revival.txt`, and the hash list names the
+//! loader and each mod DLL; without a mod layer none of these appear. No game data and no
+//! screenshots. Every file in it that could hold the Windows user name has it redacted.
 //!
 //! The summary, title and URL builders are plain Rust and tested on a Linux host; collecting
 //! the system details, writing the zip and opening the browser are Windows only.
@@ -21,7 +24,7 @@ pub const ISSUE_BASE: &str = "https://github.com/netstrider-canada/missionforce-
 /// The issue template the URL selects.
 pub const ISSUE_TEMPLATE: &str = "problem.yml";
 /// The longest summary put in the issue body (GitHub and browsers cope with longer URLs, but
-/// the design keeps the body short).
+/// the body is kept short so the URL stays manageable).
 pub const SUMMARY_MAX: usize = 2000;
 
 /// Where the report went.
@@ -221,6 +224,21 @@ pub fn contents(settings: &Settings, logs_dir: &Path, sys: &SystemInfo, summary_
             Err(_) => hashes += &format!("(missing)  game\\{f}\r\n"),
         }
     }
+    // The mod layer, only when the game folder has one: what the loader did.
+    if let Some(layer) = mod_layer_files(&game) {
+        for (name, path) in layer.texts {
+            match std::fs::read(&path) {
+                Ok(b) => files.push((name, redact_bytes(&b))),
+                Err(_) => missing.push(name),
+            }
+        }
+        for (f, path) in layer.dlls {
+            match std::fs::read(&path) {
+                Ok(b) => hashes += &format!("{}  game\\{f}  ({} bytes)\r\n", crate::editions::sha256_hex(&b), b.len()),
+                Err(_) => hashes += &format!("(missing)  game\\{f}\r\n"),
+            }
+        }
+    }
     files.push(("game-hashes.sha256".into(), hashes.into_bytes()));
     match std::fs::read(game.join("CSTORM.SET")) {
         Ok(b) => files.push(("CSTORM.SET.hex.txt".into(), hex_dump(&b).into_bytes())),
@@ -228,7 +246,7 @@ pub fn contents(settings: &Settings, logs_dir: &Path, sys: &SystemInfo, summary_
     }
     files.push(("system.txt".into(), sys.describe().into_bytes()));
     files.push(("summary.txt".into(), summary_text.replace('\n', "\r\n").into_bytes()));
-    // The update choice (design leg 12) exists only once the player has set it, so its absence
+    // The update choice exists only once the player has set it, so its absence
     // is normal and is not listed as missing.
     if let Some(b) = crate::update_check::path().and_then(|p| std::fs::read(p).ok()) {
         files.push(("update.toml".into(), redact_bytes(&b)));
@@ -237,6 +255,53 @@ pub fn contents(settings: &Settings, logs_dir: &Path, sys: &SystemInfo, summary_
         files.push(("missing.txt".into(), format!("Not found when the report was made:\r\n{}\r\n", missing.join("\r\n")).into_bytes()));
     }
     files
+}
+
+/// The mod layer's files a report carries.
+struct ModLayerFiles {
+    /// (name in the zip, path): the loader's log, the mods' settings and Revival's record.
+    texts: Vec<(String, PathBuf)>,
+    /// (name relative to the game folder with `\`, path) for the hash list: the loader, then
+    /// each mod DLL in `mods\` (sorted) and each one the record names that is not there.
+    dlls: Vec<(String, PathBuf)>,
+}
+
+/// The mod layer's files in `game`, or `None` when the folder has no mod layer (neither the
+/// loader nor Revival's record), so a report from a build without one carries nothing about it
+/// and lists nothing as missing.
+fn mod_layer_files(game: &Path) -> Option<ModLayerFiles> {
+    use crate::modlayer::{LOADER_DLL, LOG_FILE, MODS_DIR, RECORD_FILE, SETTINGS_FILE};
+    let mods = game.join(MODS_DIR);
+    let record = mods.join(RECORD_FILE);
+    if !game.join(LOADER_DLL).is_file() && !record.is_file() {
+        return None;
+    }
+    let texts = vec![
+        (format!("game/{LOG_FILE}"), game.join(LOG_FILE)),
+        (format!("game/{SETTINGS_FILE}"), game.join(SETTINGS_FILE)),
+        (format!("game/{MODS_DIR}/{RECORD_FILE}"), record.clone()),
+    ];
+    let mut names: Vec<String> = std::fs::read_dir(&mods)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_file())
+                .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                .filter(|n| n.to_ascii_lowercase().ends_with(".dll"))
+                .collect()
+        })
+        .unwrap_or_default();
+    // A mod the record names but that is not in the folder is listed too, as missing.
+    let recorded = std::fs::read_to_string(&record).map(|t| crate::modlayer::record_mods(&t)).unwrap_or_default();
+    for m in recorded {
+        let n = format!("{m}.dll");
+        if !names.iter().any(|x| x.eq_ignore_ascii_case(&n)) {
+            names.push(n);
+        }
+    }
+    names.sort();
+    let mut dlls = vec![(LOADER_DLL.to_string(), game.join(LOADER_DLL))];
+    dlls.extend(names.into_iter().map(|n| (format!("{MODS_DIR}\\{n}"), mods.join(&n))));
+    Some(ModLayerFiles { texts, dlls })
 }
 
 /// Redact the user name in a text file's bytes (lossy for invalid UTF-8, which these files

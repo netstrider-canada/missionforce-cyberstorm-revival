@@ -2,13 +2,13 @@
 """fit-measure.py - the arithmetic and the screenshot measurements behind tools/fit-test.sh.
 
 Every subcommand prints plain integers on one line, separated by spaces, so the shell reads them
-with `read -r`. The arithmetic copies design leg 14, section D2 (csfit/csfit_core.c) exactly.
+with `read -r`. The arithmetic copies csfit/csfit_core.c's exactly.
 
   size CW AH                     -> BW BH          core_size: the battle's buffer for a client
   place CW AH BW BH              -> DX DY DW DH S  core_place: where a buffer is drawn (S = scaled)
   expect DX DY DW DH             -> PL PR PT BL BB where the menu's fixed art (below) must be when
                                                    the 640 x 480 menu is drawn at that rectangle,
-                                                   by the D2 map (first and last pixel showing it)
+                                                   by csfit_core.c's map (first and last pixel showing it)
   menubar SHOT WX WY WW          -> MH             rows of the white menu bar under the window top
   menu SHOT X Y W H              -> PL PR PT BL BB the main menu's fixed art inside a client rect:
                                                    the grey MISSIONFORCE plate's left, right and
@@ -23,15 +23,15 @@ with `read -r`. The arithmetic copies design leg 14, section D2 (csfit/csfit_cor
                                                    default 480): the last column, from the rect's
                                                    left, that is not pure black, the smallest over
                                                    the bar's rows (the buffer's last 86 rows, less
-                                                   the first 6 and the last 6, design leg 18); -1
+                                                   the first 6 and the last 6); -1
                                                    when a row is all black
   colend SHOT X Y W H            -> Y1            the battle's left column inside the picture rect
                                                    (absolute X Y, size W H; a tall battle's
                                                    buffer is always 640 wide): the last row, from
                                                    the rect's top, that is not pure black, the
                                                    smallest over the column's buffer columns
-                                                   20..120 (inside its brackets and border, design
-                                                   leg 18 D7); -1 when a column is all black
+                                                   20..120 (inside its brackets and border);
+                                                   -1 when a column is all black
   lit SHOT X Y W H               -> X0 Y0 X1 Y1    the box of every pixel brighter than 24
                                                    (client-relative); 0 0 0 0 when none
   dark SHOT X Y W H              -> N              lit pixels (brighter than 24) in the rect

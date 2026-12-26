@@ -1,6 +1,6 @@
 [package]
 name = "missionforce-cyberstorm-revival"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "MIT"
 description = "Installs, fixes, configures and runs MissionForce: CyberStorm (1996) from the original CD on Windows 10 and 11"
@@ -12,7 +12,7 @@ build = "build.rs"
 name = "CyberStormRevival"
 path = "src/main.rs"
 
-# Revival's help opener (design leg 20): installed in the game's MANUAL folder as MVIEWER2.EXE,
+# Revival's help opener: installed in the game's MANUAL folder as MVIEWER2.EXE,
 # where the game's help calls run it. tools/build-mviewer2.sh builds it and copies it to
 # resources/, where build.rs embeds it in CyberStormRevival.exe.
 [[bin]]
@@ -29,13 +29,13 @@ zip = { version = "4", default-features = false, features = ["deflate"] }
 # Without its "cli" feature it builds only the library, which needs only thiserror.
 rtptool = { path = "vendor/rtptool", default-features = false }
 # Reads mj.Jernigan's help file (METALSTO.chm) to unpack its pages for Revival's own manual window
-# (design leg 20, addendum of 2026-12-09). Pure Rust, no unsafe code, MIT.
+# (since 2026-12-09). Pure Rust, no unsafe code, MIT.
 libchm = "=0.3.1"
 
 # Microsoft's Win32 bindings, Windows only, so the pure modules test on a Linux host. Features are
 # the narrowest set the code uses; add a feature only together with the call that needs it.
 [target.'cfg(windows)'.dependencies]
-# WebView2's COM interfaces for Revival's manual window in MVIEWER2.EXE (design leg 20, addendum of
+# WebView2's COM interfaces for Revival's manual window in MVIEWER2.EXE (since
 # 2026-12-09), MIT. WebView2Loader.dll is loaded at run time by full path, never linked, so the
 # opener starts without it; webview2-com-sys's own link to the loader is never referenced.
 webview2-com = "=0.39.1"
@@ -50,7 +50,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common", # ui: SHBrowseForFolderW's ITEMIDLIST (the folder pickers)
     "Win32_UI_Input_KeyboardAndMouse", # ui: EnableWindow and SetFocus on dialog controls
-    "Win32_UI_Accessibility", # ui: HIGHCONTRASTW, whether high contrast is on (leg 22 rule 6)
+    "Win32_UI_Accessibility", # ui: HIGHCONTRASTW, whether high contrast is on
     "Win32_System_Com", # ui: CoInitializeEx for the shell dialogs, CoTaskMemFree for their results
     "Win32_System_DataExchange", # mviewer2: COPYDATASTRUCT, a second help request sent to the open manual window
     "Win32_Storage_FileSystem",
@@ -63,14 +63,14 @@ windows = { version = "0.62", features = [
     "Win32_System_SystemInformation",
     "Win32_Networking_WinHttp", # fetch: the download of Sierra's optional update, the one network use
     "Win32_Media", # music: MMSYSERR_NOERROR
-    "Win32_Media_Audio", # music: waveOut for the launcher's own music (design leg 9)
+    "Win32_Media_Audio", # music: waveOut for the launcher's own music
 ] }
 
 [build-dependencies]
 # Compiles the vendored libogg/libvorbis plus src/wav2ogg.c for the Windows target, and runs
 # windres on resources/app.rc. Honours CC_x86_64_pc_windows_gnu / AR_x86_64_pc_windows_gnu.
 cc = "1"
-# The launcher music build input (design leg 9): its sidecar is TOML and its SHA-256 is checked.
+# The launcher music build input: its sidecar is TOML and its SHA-256 is checked.
 sha2 = "0.10"
 toml = "0.9"
 

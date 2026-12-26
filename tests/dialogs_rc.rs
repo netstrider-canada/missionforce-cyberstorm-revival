@@ -66,7 +66,7 @@ fn no_dialog_has_two_controls_on_one_shortcut() {
     let all = shortcuts(&rc);
     // Count the templates themselves: a dialog with no Alt letter (Credits) has no entry above.
     let dialogs = rc.lines().filter(|l| l.split_whitespace().nth(1) == Some("DIALOGEX")).count();
-    assert!(dialogs >= 7, "expected the seven dialogs, found {dialogs}");
+    assert!(dialogs >= 7, "expected at least seven dialogs, found {dialogs}");
     let clashes: Vec<String> = all
         .iter()
         .flat_map(|(dlg, keys)| keys.iter().filter(|(_, t)| t.len() > 1).map(move |(k, t)| format!("{dlg}: &{k} on {t:?}")))
@@ -83,7 +83,7 @@ fn the_check_sees_a_clash() {
 
 /// Lines of text a fixed `LTEXT` of `chars` characters needs in a box `w` dialog units wide.
 /// A dialog unit is a quarter of the font's average character width, so a line holds about
-/// `w / 4` average characters. Measured on the lane (2026-11-20): Welcome's 56-character Play
+/// `w / 4` average characters. Measured under Wine by tools/review-shots.sh: Welcome's 56-character Play
 /// note fills about nine tenths of its 232-unit box (58 characters by this rule), so the rule
 /// keeps the slack that wrapping at word ends needs without flagging texts that fit.
 fn lines_needed(chars: usize, w: u32) -> u32 {
@@ -93,9 +93,9 @@ fn lines_needed(chars: usize, w: u32) -> u32 {
 
 /// Fixed texts the rule above gives more lines than they were measured to take: (text, box width
 /// in dialog units it was measured in, lines it took). A narrower box than measured is checked by
-/// the rule again. The Manual tab's first note (design leg 22, 2026-12-09): 136 characters in a
-/// 268-unit box, three lines by the rule, measured on two at 96, 120 and 144 dpi (lane shots
-/// `settings-manual.png`), with about a fifth of the second line spare at 96 dpi.
+/// the rule again. The Manual tab's first note (2026-12-09): 136 characters in a
+/// 268-unit box, three lines by the rule, measured on two at 96, 120 and 144 dpi (under Wine by
+/// tools/review-shots.sh), with about a fifth of the second line spare at 96 dpi.
 const MEASURED: &[(&str, u32, u32)] = &[("The RBXIT manual in a modern window. Opens the help page for the game screen you currently have open. Works offline. Windows 10 and 11.", 268, 2)];
 
 /// Every fixed `LTEXT "..." , id, x, y, w, h` in the templates whose text needs more lines than
@@ -146,7 +146,7 @@ fn the_fit_check_sees_a_clipped_text() {
     assert_eq!(overflowing(rc).len(), 1);
     let ok = "    LTEXT           \"Read the game's manual (the Herc Commander's Guide) in your browser.\", -1, 98, 174, 232, 18\n";
     assert!(overflowing(ok).is_empty());
-    // A measured one-line text is let through only at the width it was measured in (the leg 19
+    // A measured one-line text is let through only at the width it was measured in (the
     // smooth filter line, measured on one line at 268 units).
     let text = "On: smoothing filter applied, less jagged, but some sharp details lost";
     let on = format!("    LTEXT           \"{text}\", -1, 22, 83, 268, 8\n");
@@ -159,12 +159,12 @@ fn the_fit_check_sees_a_clipped_text() {
     assert_eq!(overflowing_with(&on, &[(text, 268, 2)]).len(), 1, "two measured lines do not fit one");
 }
 
-/// The tallest the Settings dialog may be, in dialog units (design leg 22): Save and Cancel must
+/// The tallest the Settings dialog may be, in dialog units: Save and Cancel must
 /// be on screen on a 1366 x 768 screen at 125 %. One unit is about 2.34 px there (1.875 px
 /// measured on real Windows 11 at 100 %, 2026-12-04, times 1.25; worked out, not measured), so
 /// 260 units is about 610 px inside, and a 768 px screen less its taskbar and the title bar
 /// leaves about 670 px. A row added later goes on a page with room, or this fails before the
-/// window gets taller. (Leg 19's cap was 312, which came to about 800 px at 125 %.)
+/// window gets taller. (The cap was once 312, which came to about 800 px at 125 %.)
 const SETTINGS_MAX_HEIGHT: u32 = 260;
 
 /// The height of dialog `dlg` in dialog units, from its `DIALOGEX x, y, w, h` line.
@@ -176,20 +176,20 @@ fn dialog_height(rc: &str, dlg: &str) -> Option<u32> {
 #[test]
 fn the_settings_window_does_not_grow() {
     let h = dialog_height(include_str!("../resources/dialogs.rc"), "IDD_SETTINGS").expect("IDD_SETTINGS height");
-    assert!(h <= SETTINGS_MAX_HEIGHT, "Settings is {h} units tall; over {SETTINGS_MAX_HEIGHT} the window is taller than leg 19 left it");
+    assert!(h <= SETTINGS_MAX_HEIGHT, "Settings is {h} units tall; over {SETTINGS_MAX_HEIGHT} the window is taller than a 1366 x 768 screen at 125 % allows");
 }
 
 #[test]
 fn the_height_check_reads_the_dialog_line() {
     let old = "IDD_SETTINGS DIALOGEX 0, 0, 300, 375\nBEGIN\nEND\n";
     assert_eq!(dialog_height(old, "IDD_SETTINGS"), Some(375));
-    assert!(dialog_height(old, "IDD_SETTINGS").unwrap() > SETTINGS_MAX_HEIGHT, "the 375-unit window of W2b must fail");
+    assert!(dialog_height(old, "IDD_SETTINGS").unwrap() > SETTINGS_MAX_HEIGHT, "the old 375-unit Settings window must fail");
     let one_more = "IDD_SETTINGS DIALOGEX 0, 0, 300, 261\nBEGIN\nEND\n";
     assert!(dialog_height(one_more, "IDD_SETTINGS").unwrap() > SETTINGS_MAX_HEIGHT, "one unit taller must fail");
 }
 
 /// On Welcome, each button's note must start at the button's top edge, the same y as the button
-/// (the maintainer, 2026-11-21: top aligned; a note 3 units lower, level with the label, looked worse).
+/// (top aligned: a note 3 units lower, level with the label, looked worse).
 /// Returns (button line, note's y, the y it should have) for each row that is off.
 fn welcome_misaligned(rc: &str) -> Vec<(String, String, String)> {
     let block: Vec<&str> = rc
@@ -235,9 +235,9 @@ fn the_alignment_check_sees_a_note_below_the_button_top() {
     assert_eq!((off[0].1.as_str(), off[0].2.as_str()), ("61", "58"));
 }
 
-/// The Cybrids page of Settings, as the owner wrote it (2026-12-09; design leg 22, "The pages"):
+/// The Cybrids page of Settings:
 /// the top line, then each tick line followed by its explanation line (the first box's with its
-/// NOTE on old saves, 2026-12-09).
+/// NOTE on old saves).
 const CYBRID_TEXT: [&str; 6] = [
     "These OPTIONAL settings allow you to reverse-engineer defeated Cybrids and deploy them as part of your fleet.",
     "&Enable buying and selling of Cybrids",
@@ -315,12 +315,16 @@ fn the_cybrid_text_check_sees_a_missing_or_changed_line() {
     assert!(!cybrid_text_problems(&moved).is_empty(), "the Alt letter moved");
 }
 
-/// The text above is the design's, where the design is present (the private working copy; the
-/// design is not exported, so the public copy skips this).
+/// A settings note the maintainer keeps on his side (not in this repo), read from the file named by
+/// `REVIVAL_SETTINGS_DESIGN`. Without it this is `None`, and the checks that use it return at once and check nothing.
+fn settings_design() -> Option<String> {
+    std::fs::read_to_string(std::env::var_os("REVIVAL_SETTINGS_DESIGN")?).ok()
+}
+
+/// The text above matches the maintainer's settings note, when `REVIVAL_SETTINGS_DESIGN` names it; otherwise this checks nothing.
 #[test]
 fn the_cybrid_text_is_the_designs() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/investigation/leg22-design.md");
-    let Ok(md) = std::fs::read_to_string(path) else { return };
+    let Some(md) = settings_design() else { return };
     assert_eq!(fenced_after(&md, "### The Cybrids page"), CYBRID_TEXT.iter().map(|s| s.to_string()).collect::<Vec<_>>());
 }
 
@@ -374,9 +378,14 @@ fn pages(src: &str) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// The controls of Settings that sit outside the pages (design leg 22): the tab control, the
+/// The controls of Settings that sit outside the pages: the tab control, the
 /// status line and the three buttons.
 const SHARED: [&str; 5] = ["IDC_SET_TABS", "IDC_SET_STATUS", "IDC_SET_RECOMMENDED", "IDC_SET_SAVE", "IDC_SET_CANCEL"];
+
+/// Controls of one page that share a place because only one of them is ever shown (the mod
+/// layer design: the Mods pane, or the line and button for a settings.toml with a mistake in it;
+/// settings_screen.rs `show_page` shows one or the other).
+const ALTERNATES: [(&str, &str); 2] = [("IDC_SET_MODS_PANE", "IDC_SET_MODS_BROKEN"), ("IDC_SET_MODS_PANE", "IDC_SET_MODS_DEFAULTS")];
 
 /// The tab's page area: the tab control less its tab row (16 units, room for one row of Segoe UI
 /// 9 tabs) and a 4-unit margin inside its other edges, as (left, top, right, bottom).
@@ -391,8 +400,8 @@ fn settings_layout_problems(rc: &str, src: &str) -> Vec<String> {
     let ctls = controls(rc, "IDD_SETTINGS");
     let pages = pages(src);
     let mut out = Vec::new();
-    if pages.len() != 6 {
-        out.push(format!("expected six pages, found {:?}", pages.iter().map(|p| &p.0).collect::<Vec<_>>()));
+    if pages.len() != 7 {
+        out.push(format!("expected seven pages, found {:?}", pages.iter().map(|p| &p.0).collect::<Vec<_>>()));
     }
     let Some(tab) = ctls.iter().find(|c| c.id == "IDC_SET_TABS") else {
         return vec!["IDD_SETTINGS has no IDC_SET_TABS".into()];
@@ -423,7 +432,8 @@ fn settings_layout_problems(rc: &str, src: &str) -> Vec<String> {
         for (i, a) in on.iter().enumerate() {
             for c in &on[i + 1..] {
                 let (ah, ch) = (if a.id == "IDC_SET_MUSIC" { 12 } else { a.h }, if c.id == "IDC_SET_MUSIC" { 12 } else { c.h });
-                if a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + ch && c.y < a.y + ah {
+                let alternates = ALTERNATES.iter().any(|(x, y)| (a.id == *x && c.id == *y) || (a.id == *y && c.id == *x));
+                if !alternates && a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + ch && c.y < a.y + ah {
                     out.push(format!("{name}: {} and {} overlap", a.id, c.id));
                 }
             }
@@ -443,7 +453,7 @@ fn every_settings_control_is_on_one_page_inside_the_tabs() {
 #[test]
 fn the_layout_check_sees_a_misplaced_control() {
     let rc = include_str!("../resources/dialogs.rc");
-    assert_eq!(pages(SETTINGS_SCREEN).len(), 6, "PAGES read as text");
+    assert_eq!(pages(SETTINGS_SCREEN).len(), 7, "PAGES read as text");
     assert!(controls(rc, "IDD_SETTINGS").iter().any(|c| c.id == "IDC_SET_MUSIC" && c.x == 46), "a COMBOBOX line is read");
     // A control on no page.
     let orphan = SETTINGS_SCREEN.replacen("IDC_SET_HINT_NOTE]", "]", 1);
@@ -457,15 +467,21 @@ fn the_layout_check_sees_a_misplaced_control() {
     // A control past the page area's bottom.
     let low = rc.replacen("IDC_SET_HINT_NOTE, 22, 145", "IDC_SET_HINT_NOTE, 22, 180", 1);
     assert!(settings_layout_problems(&low, SETTINGS_SCREEN).iter().any(|p| p.contains("outside the page area")), "below the page area");
+    // Two Mods controls that are not alternates overlapping (the intro moved onto the groups).
+    let mods = rc.replacen("IDC_SET_MODS_INTRO, 10, 24", "IDC_SET_MODS_INTRO, 10, 40", 1);
+    assert!(settings_layout_problems(&mods, SETTINGS_SCREEN).iter().any(|p| p.contains("IDC_SET_MODS_INTRO and IDC_SET_MODS_GROUPS overlap")), "an overlap on Mods");
+    // The broken-file button moved onto the groups.
+    let btn = rc.replacen("IDC_SET_MODS_DEFAULTS, 96, 64", "IDC_SET_MODS_DEFAULTS, 60, 64", 1);
+    assert!(settings_layout_problems(&btn, SETTINGS_SCREEN).iter().any(|p| p.contains("overlap")), "an alternate is still checked against the rest");
     // A shared button moved up into the tabs.
     let up = rc.replacen("IDC_SET_SAVE, 165, 204", "IDC_SET_SAVE, 165, 150", 1);
     assert!(settings_layout_problems(&up, SETTINGS_SCREEN).iter().any(|p| p.contains("not below the tab control")), "a button inside the tabs");
 }
 
-/// What is wrong with the Picture, Sound and Updates boxes against the design's lines `want`
-/// (box, note, box, note...; design leg 22, the owner's wording of 2026-12-09): each box in
-/// `rc`'s Settings must be followed by its note. The Updates note is set at run time from
-/// Welcome's `NOTE_UPDATES` (shared with Install), so it is looked for in `welcome` instead.
+/// What is wrong with the Picture, Sound and Updates boxes against `want` (box, note, box, note...;
+/// the test below reads them from the maintainer's settings note named by `REVIVAL_SETTINGS_DESIGN`,
+/// and returns at once, checking nothing, without it): each box in `rc`'s Settings must be followed
+/// by its note. The Updates note is set at run time from Welcome's `NOTE_UPDATES` (shared with Install), so it is looked for in `welcome` instead.
 fn box_text_problems(want: &[String], rc: &str, welcome: &str) -> Vec<String> {
     let got = dialog_texts(rc, "IDD_SETTINGS");
     let mut out = Vec::new();
@@ -486,8 +502,7 @@ fn box_text_problems(want: &[String], rc: &str, welcome: &str) -> Vec<String> {
 
 #[test]
 fn the_other_boxes_use_the_designs_text() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/investigation/leg22-design.md");
-    let Ok(md) = std::fs::read_to_string(path) else { return };
+    let Some(md) = settings_design() else { return };
     let want = fenced_after(&md, "### The Picture, Sound and Updates boxes");
     assert_eq!(want.len(), 12, "six boxes and their notes: {want:#?}");
     let (rc, welcome) = (include_str!("../resources/dialogs.rc"), include_str!("../src/ui/welcome.rs"));
@@ -498,14 +513,14 @@ fn the_other_boxes_use_the_designs_text() {
     assert_eq!(box_text_problems(&want, &changed, welcome).len(), 1, "a changed note");
 }
 
-/// The fixed lines of the Your game page (design leg 22, the owner's wording of 2026-12-09).
+/// The fixed lines of the Your game page.
 const YOUR_GAME_TEXT: [&str; 3] = [
     "Please use the tabs above to customize each part of Revival: Picture, Sound, Cybrids, Manual and (Automatic) Updates.",
     "Use the \"Use recommended settings\" button to select all recommended Revival settings.",
     "Press Save to re-apply your selected Revival settings to your copy of CyberStorm.",
 ];
 
-/// The Your game page is the first page, with the owner's lines in it.
+/// The Your game page is the first page, with the lines above in it.
 #[test]
 fn the_first_page_is_your_game() {
     let p = pages(SETTINGS_SCREEN);
@@ -523,13 +538,12 @@ fn the_first_page_is_your_game() {
     assert_eq!(quoted("LTEXT \"a \"\"b\"\" c\", -1"), ["a \"b\" c"]);
 }
 
-/// The Manual page (design leg 22, the owner's wording of 2026-12-09, and leg 20's addendum), in
+/// The Manual page, in
 /// template order: the line asking for the choice, then the two choices, each followed by its
-/// note; the design's lines.
+/// note, matches the maintainer's settings note when `REVIVAL_SETTINGS_DESIGN` names it (else checks nothing).
 #[test]
 fn the_manual_page_uses_the_designs_text() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/investigation/leg22-design.md");
-    let Ok(md) = std::fs::read_to_string(path) else { return };
+    let Some(md) = settings_design() else { return };
     let want = fenced_after(&md, "### The Manual page");
     assert_eq!(want.len(), 5, "{want:#?}");
     let got = dialog_texts(include_str!("../resources/dialogs.rc"), "IDD_SETTINGS");
@@ -543,3 +557,64 @@ fn the_manual_page_uses_the_designs_text() {
     assert_eq!(keys["IDD_SETTINGS"][&'n'], [want[3].clone()]);
 }
 
+
+/// The Mods page: the seventh and last page, with
+/// the expected lines and places, and no Alt letter on any of its controls (the mods' own labels,
+/// made at run time, carry none either: an ampersand in one is doubled, so it shows as text).
+#[test]
+fn the_mods_page_is_the_designs() {
+    let rc = include_str!("../resources/dialogs.rc");
+    let p = pages(SETTINGS_SCREEN);
+    assert_eq!(p.last().map(|(n, ids)| (n.as_str(), ids.len())), Some(("Mods", 5)));
+    let texts = dialog_texts(rc, "IDD_SETTINGS");
+    for want in [
+        "Mods are OPTIONAL changes to the game. Tick the ones you want, then press Save.",
+        "The mods settings file (settings.toml) has a mistake in it, so nothing here can be changed.",
+        "Use recommended settings",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "IDD_SETTINGS lacks {want:?}");
+    }
+    let ctls = controls(rc, "IDD_SETTINGS");
+    let at = |id: &str| ctls.iter().find(|c| c.id == id).map(|c| (c.x, c.y, c.w, c.h)).unwrap();
+    assert_eq!(at("IDC_SET_MODS_INTRO"), (10, 24, 280, 16));
+    assert_eq!(at("IDC_SET_MODS_GROUPS"), (10, 44, 80, 138));
+    assert_eq!(at("IDC_SET_MODS_PANE"), (96, 44, 194, 138));
+    let keys = shortcuts(rc);
+    for t in texts.iter().filter(|t| t.starts_with("Mods are") || t.starts_with("The mods") || *t == "Use recommended settings") {
+        assert!(!keys["IDD_SETTINGS"].values().flatten().any(|k| k == t), "{t:?} carries an Alt letter");
+    }
+    let pane = include_str!("../src/ui/mods_pane.rs");
+    assert_eq!(pane.matches(".replace('&', \"&&\")").count(), 2, "both kinds of tick-box label double an ampersand");
+    // The pane's template is a child that scrolls and lets Tab through.
+    let tpl: Vec<&str> = rc.lines().skip_while(|l| !l.starts_with("IDD_MODS_PANE DIALOGEX")).take(2).collect();
+    assert_eq!(tpl.first().copied(), Some("IDD_MODS_PANE DIALOGEX 0, 0, 194, 138"), "the pane's size is IDC_SET_MODS_PANE's");
+    assert!(tpl[1].contains("DS_CONTROL") && tpl[1].contains("WS_CHILD") && tpl[1].contains("WS_VSCROLL"), "{tpl:?}");
+}
+
+/// The Settings window's outer size in pixels at `scale` (1.0 = 100 %), for a dialog of `w` x `h`
+/// units: a unit is about 1.75 px across and 1.875 px down at 100 % (Segoe UI 9: measured down on
+/// Windows 11, 2026-12-04; across worked out from its average character width of 7 px), plus a
+/// 31 px title bar and 8 px of frame at 100 %, all scaled.
+fn window_px(w: u32, h: u32, scale: f64) -> (f64, f64) {
+    (f64::from(w) * 1.75 * scale + 16.0 * scale, f64::from(h) * 1.875 * scale + 31.0 * scale + 8.0 * scale)
+}
+
+/// Whether a window of `px` fits a 1366 x 768 screen at `scale` less its taskbar (40 px at 100 %).
+fn fits_1366(px: (f64, f64), scale: f64) -> bool {
+    px.0 <= 1366.0 && px.1 <= 768.0 - 40.0 * scale
+}
+
+/// The Settings window, with its seventh tab, still fits a 1366 x 768 screen at 100, 125 and 150 %.
+#[test]
+fn settings_fits_a_1366_by_768_screen() {
+    let rc = include_str!("../resources/dialogs.rc");
+    let line = rc.lines().find(|l| l.starts_with("IDD_SETTINGS DIALOGEX")).unwrap();
+    let nums: Vec<u32> = line.split(',').filter_map(|f| f.trim().parse().ok()).collect();
+    let (w, h) = (nums[nums.len() - 2], nums[nums.len() - 1]);
+    for scale in [1.0, 1.25, 1.5] {
+        let px = window_px(w, h, scale);
+        assert!(fits_1366(px, scale), "at {}%: {px:?} px does not fit 1366 x 768", scale * 100.0);
+    }
+    // The control: a window 30 units taller does not fit at 150 %.
+    assert!(!fits_1366(window_px(w, h + 30, 1.5), 1.5));
+}

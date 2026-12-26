@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cybrid-regress.sh - design leg 19's T10 pixel comparison: with both Cybrid choices off (as
+# cybrid-regress.sh - check T10, a pixel comparison: with both Cybrid choices off (as
 # installed), a human Herc's Herc Upgrade screen and a human Herc's Shields panel in battle must
 # look exactly as they do on release 0.2.2, under Wine, with no person at the keyboard. The other
 # half of T10 (save, fit, settings, install-flow, dialogs, remove and update tests passing as
@@ -19,7 +19,7 @@
 #   > its Herc Upgrade screen, shot twice; Cancel, Done, back to the base; Launch Mission (the Training
 #   mission the new career starts with), past the turn 1 screen, Units > Fast Shadow (a Shadow) >
 #   Shields, shot. The same save is used for both builds, so the career is identical.
-# Checks (each prints ok or FAIL; screenshots in $SHOTS, default /tmp/revival-cybrid-regress, named
+# Checks (each prints ok or FAIL; screenshots in $SHOTS, default $REVIVAL_RUN_DIR/regress-shots, named
 #   regress-<build>-<screen>.png; a difference image regress-diff-<screen>.png is written):
 #   R1 the upgrade screen's left panel (the part rows, name, buttons; x 0 to 819) is identical
 #      between the builds: no pixel differs by more than 40 in any channel. The turning wireframe
@@ -36,11 +36,13 @@
 # Screen positions are those of tools/cybrid-test.sh (read 2026-12-03 under openbox, disc 1.00);
 #   copied here rather than sourced, because that script runs its checks when sourced.
 # Exit: 0 pass; 1 a check failed; 2 bad set-up. Leaves the prefix clean on a pass.
-# Written 2026-12-03 by W3b (leg 19, T10).
+# Written 2026-12-03. Checks T1 to T8, T11 and T12 are in tools/cybrid-test.sh.
+# The game copy: set CYBERSTORM_GAME_DIR (default $HOME/games/cyberstorm) once to the folder
+# holding it; every default path here comes from it (tools/game-dir.sh lists the layout and the
+# variables that still override it).
 set -euo pipefail
 LANE_NAME=regress
 SOURCE=disc
-SHOTS=${SHOTS:-${TMPDIR:-/tmp}/revival-cybrid-regress}
 source "$(dirname "${BASH_SOURCE[0]}")/lane-lib.sh"
 NEW_EXE=$EXE
 OLD_EXE=${OLD_LAUNCHER:-$CRATE/target/release-0.2.2/CyberStormRevival.exe}

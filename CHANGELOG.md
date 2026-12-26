@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
+This is the last release before Revival and the Community Patch projects merge. This release lets players with the original European CD play with Revival and prepares for the big merge ahead.
+
+### Added
+
+- Credits now name the Revival team (netstrider-canada, lordcorgo and Eschaton), in a new order each time you open them.
+- The README and the Credits now thank the players who reported problems or helped make Revival better.
+
+### Changed
+
+- The online manual now opens from opencyberstorm.net.
+
+### Fixed
+
+- The installer now accepts a disc without a ver.txt file, such as the European CD. Thanks to [Frazzer3494](https://github.com/Frazzer3494) for reporting it and sending the disc's file list ([#4](https://github.com/netstrider-canada/missionforce-cyberstorm-revival/issues/4)).
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
